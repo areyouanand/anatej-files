@@ -1,0 +1,1404 @@
+package com.anatej.filemanager
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.anatej.filemanager.core.AnalyzerReport
+import com.anatej.filemanager.core.AppEntry
+import com.anatej.filemanager.core.AppRepository
+import com.anatej.filemanager.core.ArchiveManager
+import com.anatej.filemanager.core.EntryKind
+import com.anatej.filemanager.core.FileEntry
+import com.anatej.filemanager.core.FileCrypto
+import com.anatej.filemanager.core.FileOps
+import com.anatej.filemanager.core.FileRepository
+import com.anatej.filemanager.core.Location
+import com.anatej.filemanager.core.MediaRepository
+import com.anatej.filemanager.core.Prefs
+import com.anatej.filemanager.core.RemoteProfile
+import com.anatej.filemanager.core.RemoteType
+import com.anatej.filemanager.core.RootShell
+import com.anatej.filemanager.core.SearchEngine
+import com.anatej.filemanager.core.SortSpec
+import com.anatej.filemanager.core.StorageAnalyzer
+import com.anatej.filemanager.core.StorageVolumes
+import com.anatej.filemanager.core.ThumbnailLoader
+import com.anatej.filemanager.core.TrashItem
+import com.anatej.filemanager.core.TrashStore
+import com.anatej.filemanager.core.Volume
+import com.anatej.filemanager.core.childPath
+import com.anatej.filemanager.core.formatBytes
+import com.anatej.filemanager.core.normalizeRemotePath
+import com.anatej.filemanager.core.parentPath
+import com.anatej.filemanager.core.remoteChildPath
+import com.anatej.filemanager.core.remoteName
+import com.anatej.filemanager.ui.theme.MOTION_ANIMATED
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+data class PaneState(
+    val location: Location? = null,
+    val history: List<Location> = emptyList(),
+    val entries: List<FileEntry> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    val selection: Set<String> = emptySet(),
+) {
+    val selectedEntries: List<FileEntry>
+        get() = entries.filter { it.location.key in selection }
+}
+
+data class BrowserTab(
+    val id: Long,
+    val location: Location,
+    val history: List<Location> = emptyList(),
+)
+
+data class ClipboardState(
+    val entries: List<FileEntry>,
+    val move: Boolean,
+)
+
+data class CollectionState(
+    val title: String,
+    val entries: List<FileEntry> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+data class OperationState(
+    val title: String,
+    val detail: String = "Preparing…",
+)
+
+data class Inspected(
+    val entry: FileEntry,
+    val totalBytes: Long,
+    val files: Int,
+    val folders: Int,
+)
+
+data class ChecksumInfo(
+    val entry: FileEntry,
+    val hash: String,
+)
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Browser : Screen
+    data object Settings : Screen
+    data object Apps : Screen
+    data object Analyzer : Screen
+    data object Trash : Screen
+    data object Remote : Screen
+    data object Search : Screen
+    data object Collection : Screen
+    data class TextEditor(val entry: FileEntry) : Screen
+    data class ImageViewer(val entries: List<FileEntry>, val index: Int) : Screen
+    data class PdfViewer(val entry: FileEntry) : Screen
+    data class MediaPlayer(val entry: FileEntry) : Screen
+    data class ArchiveViewer(val entry: FileEntry) : Screen
+}
+
+class FileManagerViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application
+    private val repo = FileRepository(app)
+    private val ops = FileOps(app, repo)
+    private val trashStore = TrashStore(app, repo, ops)
+    private val prefs = Prefs(app)
+    private val media = MediaRepository(app)
+    private val appRepo = AppRepository(app)
+
+    val thumbnails = ThumbnailLoader(app)
+
+    // ------------------------------------------------------------- appearance
+
+    var themeId by mutableStateOf(prefs.themeId)
+        private set
+    var accentId by mutableStateOf(prefs.accentId)
+        private set
+    var ambientMotion by mutableStateOf(prefs.ambientMotion)
+        private set
+
+    // --------------------------------------------------------------- browsing
+
+    var screen by mutableStateOf<Screen>(Screen.Home)
+        private set
+    var tabs by mutableStateOf<List<BrowserTab>>(emptyList())
+        private set
+    var activeTab by mutableStateOf(0)
+        private set
+    var primary by mutableStateOf(PaneState())
+        private set
+    var secondary by mutableStateOf(PaneState())
+        private set
+    var dualPane by mutableStateOf(prefs.dualPane)
+        private set
+    var showHidden by mutableStateOf(prefs.showHidden)
+        private set
+    var gridMode by mutableStateOf(prefs.gridMode)
+        private set
+    var confirmDeletePref by mutableStateOf(prefs.confirmDelete)
+        private set
+    var recycleBinPref by mutableStateOf(prefs.useRecycleBin)
+        private set
+    var thumbnailsPref by mutableStateOf(prefs.showThumbnails)
+        private set
+    var sortSpec by mutableStateOf(prefs.sortSpec())
+        private set
+    var clipboard by mutableStateOf<ClipboardState?>(null)
+        private set
+    var operation by mutableStateOf<OperationState?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var pendingIntent by mutableStateOf<Intent?>(null)
+        private set
+    var inspected by mutableStateOf<Inspected?>(null)
+        private set
+    var checksumInfo by mutableStateOf<ChecksumInfo?>(null)
+        private set
+
+    var volumes by mutableStateOf<List<Volume>>(emptyList())
+        private set
+    var bookmarks by mutableStateOf(prefs.bookmarks())
+        private set
+    var cloudFolders by mutableStateOf(prefs.cloudFolders())
+        private set
+    var remoteProfiles by mutableStateOf(prefs.remoteProfiles())
+        private set
+    var recentKeys by mutableStateOf(prefs.recentLocations())
+        private set
+    var storageGranted by mutableStateOf(repo.isStoragePermissionGranted())
+        private set
+    var rootAvailable by mutableStateOf(false)
+        private set
+    var rootEnabled by mutableStateOf(prefs.rootEnabled)
+        private set
+
+    // ---------------------------------------------------------------- features
+
+    var collection by mutableStateOf(CollectionState(""))
+        private set
+    var analyzer by mutableStateOf<AnalyzerReport?>(null)
+        private set
+    var analyzerRunning by mutableStateOf(false)
+        private set
+    var analyzerRoot by mutableStateOf<Location?>(null)
+        private set
+    var apps by mutableStateOf<List<AppEntry>>(emptyList())
+        private set
+    var appsLoading by mutableStateOf(false)
+        private set
+    var trashItems by mutableStateOf<List<TrashItem>>(emptyList())
+        private set
+    var searchQuery by mutableStateOf("")
+        private set
+    var searchContent by mutableStateOf(false)
+        private set
+    var searchResults by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var searchRunning by mutableStateOf(false)
+        private set
+
+    private var primaryRequest = 0
+    private var secondaryRequest = 0
+    private var searchJob: Job? = null
+
+    init {
+        refreshVolumes()
+        rootAvailable = RootShell.isAvailable()
+        val start = prefs.lastLocationKey
+            ?.let { Location.fromKey(it) }
+            ?.takeIf { it is Location.Local && repo.exists(it) }
+            ?: defaultStartLocation()
+        primary = PaneState(location = start)
+        secondary = PaneState(location = start)
+        tabs = listOf(BrowserTab(id = 1, location = start))
+        loadPane(primaryPane = true, start, addHistory = false)
+        viewModelScope.launch(Dispatchers.IO) { trashStore.purgeExpired() }
+    }
+
+    private fun defaultStartLocation(): Location {
+        val external = Environment.getExternalStorageDirectory()
+        return if (repo.isStoragePermissionGranted() && external.canRead()) {
+            Location.Local(external.absolutePath)
+        } else {
+            Location.Local(app.filesDir.absolutePath)
+        }
+    }
+
+    // ------------------------------------------------------------- appearance
+
+    fun setTheme(id: String) {
+        themeId = id
+        prefs.themeId = id
+    }
+
+    fun setAccent(id: String?) {
+        accentId = id
+        prefs.accentId = id
+    }
+
+    fun setMotion(value: String) {
+        ambientMotion = value
+        prefs.ambientMotion = value
+    }
+
+    // -------------------------------------------------------------- navigation
+
+    fun refreshStorageState() {
+        storageGranted = repo.isStoragePermissionGranted()
+        refreshVolumes()
+    }
+
+    fun refreshVolumes() {
+        volumes = StorageVolumes.discover(app)
+    }
+
+    fun onHome() {
+        screen = Screen.Home
+    }
+
+    fun onBrowser() {
+        if (tabs.isEmpty()) return
+        screen = Screen.Browser
+    }
+
+    fun onSettings() {
+        screen = Screen.Settings
+    }
+
+    fun openSearch() {
+        screen = Screen.Search
+    }
+
+    fun openLocation(location: Location, secondaryPane: Boolean = false, addHistory: Boolean = true) {
+        if (!secondaryPane) screen = Screen.Browser
+        loadPane(primaryPane = !secondaryPane, location, addHistory)
+    }
+
+    fun navigateUp(secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        val parent = pane.location?.let(repo::parent)
+        if (parent != null) {
+            openLocation(parent, secondaryPane, addHistory = false)
+        } else {
+            screen = Screen.Home
+        }
+    }
+
+    fun goBack(secondaryPane: Boolean = false): Boolean {
+        val pane = if (secondaryPane) secondary else primary
+        val previous = pane.history.lastOrNull() ?: return false
+        val newHistory = pane.history.dropLast(1)
+        if (!secondaryPane) screen = Screen.Browser
+        paneRequest(secondaryPane)
+        if (secondaryPane) {
+            secondary = secondary.copy(history = newHistory)
+        } else {
+            primary = primary.copy(history = newHistory)
+        }
+        loadPane(primaryPane = !secondaryPane, previous, addHistory = false, preserveHistory = true)
+        return true
+    }
+
+    /** Returns true when the app handled back itself. */
+    fun onBack(): Boolean {
+        if (screen !is Screen.Home && screen !is Screen.Browser) {
+            screen = Screen.Browser
+            return true
+        }
+        if (screen is Screen.Browser) {
+            if (dualPane && secondary.selection.isNotEmpty()) {
+                secondary = secondary.copy(selection = emptySet())
+                return true
+            }
+            if (primary.selection.isNotEmpty()) {
+                primary = primary.copy(selection = emptySet())
+                return true
+            }
+            if (primary.history.isNotEmpty()) {
+                return goBack()
+            }
+            if (screen is Screen.Browser) {
+                screen = Screen.Home
+                return true
+            }
+        }
+        return false
+    }
+
+    fun loadPane(
+        primaryPane: Boolean,
+        location: Location,
+        addHistory: Boolean = true,
+        preserveHistory: Boolean = false,
+    ) {
+        val current = if (primaryPane) primary else secondary
+        val history = when {
+            preserveHistory -> current.history
+            addHistory && current.location != null && current.location != location ->
+                current.history + current.location
+
+            addHistory -> current.history
+            else -> emptyList()
+        }
+        val request = paneRequest(primaryPane)
+        val next = current.copy(
+            location = location,
+            history = history,
+            loading = true,
+            error = null,
+            selection = emptySet(),
+            entries = if (current.location == location) current.entries else emptyList(),
+        )
+        if (primaryPane) primary = next else secondary = next
+        if (primaryPane && activeTab in tabs.indices) {
+            tabs = tabs.mapIndexed { index, tab ->
+                if (index == activeTab) tab.copy(location = location, history = history) else tab
+            }
+        }
+        prefs.lastLocationKey = location.key
+        if (!location.key.startsWith("saf:") || location is Location.Saf) {
+            prefs.pushRecent(location.key)
+            recentKeys = prefs.recentLocations()
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { repo.list(location, showHidden, sortSpec) }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                val stillCurrent = if (primaryPane) primaryRequest == request else secondaryRequest == request
+                if (!stillCurrent) return@withContext
+                val entries = result.getOrDefault(emptyList())
+                val error = result.exceptionOrNull()?.message
+                if (primaryPane) {
+                    primary = primary.copy(entries = entries, loading = false, error = error)
+                } else {
+                    secondary = secondary.copy(entries = entries, loading = false, error = error)
+                }
+            }
+        }
+    }
+
+    /** Reloads the pane after a mutation without changing history. */
+    fun refreshPane(secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        val location = pane.location ?: return
+        loadPane(
+            primaryPane = !secondaryPane,
+            location = location,
+            addHistory = false,
+            preserveHistory = true,
+        )
+    }
+
+    private fun paneRequest(primaryPane: Boolean): Int {
+        return if (primaryPane) {
+            primaryRequest++
+            primaryRequest
+        } else {
+            secondaryRequest++
+            secondaryRequest
+        }
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    fun addTab() {
+        val location = primary.location ?: defaultStartLocation()
+        val tab = BrowserTab(id = System.currentTimeMillis(), location = location)
+        tabs = tabs + tab
+        activeTab = tabs.lastIndex
+        loadPane(primaryPane = true, location = location, addHistory = false)
+    }
+
+    fun selectTab(index: Int) {
+        if (index !in tabs.indices || index == activeTab) return
+        activeTab = index
+        loadPane(primaryPane = true, tabs[index].location, addHistory = false, preserveHistory = true)
+        primary = primary.copy(history = tabs[index].history)
+    }
+
+    fun closeTab(index: Int) {
+        if (tabs.size <= 1) {
+            tabs = listOf(BrowserTab(id = System.currentTimeMillis(), location = primary.location ?: defaultStartLocation()))
+            activeTab = 0
+            return
+        }
+        val next = tabs.filterIndexed { i, _ -> i != index }
+        val newActive = when {
+            activeTab > index -> activeTab - 1
+            activeTab == index -> index.coerceAtMost(next.lastIndex)
+            else -> activeTab
+        }
+        tabs = next
+        activeTab = newActive
+        loadPane(primaryPane = true, next[newActive].location, addHistory = false)
+    }
+
+    // ------------------------------------------------------------- selection
+
+    fun toggleSelection(entry: FileEntry, secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        val key = entry.location.key
+        val selection = if (key in pane.selection) pane.selection - key else pane.selection + key
+        if (secondaryPane) secondary = secondary.copy(selection = selection)
+        else primary = primary.copy(selection = selection)
+    }
+
+    fun clearSelection(secondaryPane: Boolean = false) {
+        if (secondaryPane) secondary = secondary.copy(selection = emptySet())
+        else primary = primary.copy(selection = emptySet())
+    }
+
+    fun selectAll(secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        val selection = pane.entries.map { it.location.key }.toSet()
+        if (secondaryPane) secondary = secondary.copy(selection = selection)
+        else primary = primary.copy(selection = selection)
+    }
+
+    // ---------------------------------------------------------------- opening
+
+    fun openEntry(entry: FileEntry) {
+        if (entry.isDirectory) {
+            openLocation(entry.location)
+            return
+        }
+        when {
+            entry.kind == EntryKind.IMAGE -> {
+                val images = siblingImages(entry)
+                screen = Screen.ImageViewer(images, images.indexOfFirst { it.location.key == entry.location.key }.coerceAtLeast(0))
+            }
+
+            entry.kind == EntryKind.VIDEO || entry.kind == EntryKind.AUDIO ->
+                screen = Screen.MediaPlayer(entry)
+
+            entry.kind == EntryKind.DOCUMENT && entry.extension == "pdf" ->
+                screen = Screen.PdfViewer(entry)
+
+            entry.kind == EntryKind.ARCHIVE -> screen = Screen.ArchiveViewer(entry)
+            entry.kind == EntryKind.TEXT -> screen = Screen.TextEditor(entry)
+            entry.kind == EntryKind.APK -> install(entry)
+            else -> openWith(entry)
+        }
+    }
+
+    private fun siblingImages(entry: FileEntry): List<FileEntry> {
+        val source = when (screen) {
+            is Screen.Collection -> collection.entries
+            is Screen.Search -> searchResults
+            else -> primary.entries
+        }
+        val siblings = source.filter { it.kind == EntryKind.IMAGE }
+        return if (entry.location.key in siblings.map { it.location.key }) siblings else listOf(entry)
+    }
+
+    fun openWith(entry: FileEntry) {
+        viewModelScope.launch {
+            val uri = shareUri(entry) ?: run {
+                message = "Could not prepare ${entry.name}"
+                return@launch
+            }
+            val mime = repo.mimeType(entry.name)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            pendingIntent = Intent.createChooser(intent, "Open ${entry.name}")
+        }
+    }
+
+    fun share(entries: List<FileEntry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            operation = OperationState("Preparing", "Collecting files…")
+            val uris = withContext(Dispatchers.IO) {
+                entries.mapNotNull { runCatching { shareUriBlocking(it) }.getOrNull() }
+            }
+            operation = null
+            if (uris.isEmpty()) {
+                message = "Could not share these files"
+                return@launch
+            }
+            val mime = repo.mimeType(entries.first().name)
+            val intent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND)
+                    .setType(mime)
+                    .putExtra(Intent.EXTRA_STREAM, uris.first())
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE)
+                    .setType(if (entries.all { it.kind == entries.first().kind }) mime else "*/*")
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            pendingIntent = Intent.createChooser(intent, "Share")
+        }
+    }
+
+    fun install(entry: FileEntry) {
+        viewModelScope.launch {
+            val uri = shareUri(entry) ?: return@launch
+            pendingIntent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private suspend fun shareUri(entry: FileEntry): Uri? = withContext(Dispatchers.IO) {
+        shareUriBlocking(entry)
+    }
+
+    private fun shareUriBlocking(entry: FileEntry): Uri? {
+        entry.documentUri?.let { return Uri.parse(it) }
+        val local = entry.location as? Location.Local
+        val file = if (local != null) {
+            File(local.path)
+        } else {
+            val cache = File(app.cacheDir, "share-${System.nanoTime()}-${entry.name}")
+            repo.openInput(entry)?.use { input ->
+                cache.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            cache
+        }
+        return FileProvider.getUriForFile(
+            app,
+            "${app.packageName}.fileprovider",
+            file,
+        )
+    }
+
+    fun consumeIntent() {
+        pendingIntent = null
+    }
+
+    fun showMessage(text: String) {
+        message = text
+    }
+
+    fun consumeMessage() {
+        message = null
+    }
+
+    // -------------------------------------------------------------- clipboard
+
+    fun copySelection(secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        if (pane.selection.isEmpty()) return
+        clipboard = ClipboardState(pane.selectedEntries, move = false)
+        message = "Copied ${pane.selectedEntries.size} item(s)"
+        clearSelection(secondaryPane)
+    }
+
+    fun cutSelection(secondaryPane: Boolean = false) {
+        val pane = if (secondaryPane) secondary else primary
+        if (pane.selection.isEmpty()) return
+        clipboard = ClipboardState(pane.selectedEntries, move = true)
+        message = "Ready to move ${pane.selectedEntries.size} item(s)"
+        clearSelection(secondaryPane)
+    }
+
+    fun paste(secondaryPane: Boolean = false) {
+        val clip = clipboard ?: return
+        val destination = (if (secondaryPane) secondary else primary).location ?: return
+        operation = OperationState(if (clip.move) "Moving" else "Copying", "Starting…")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (clip.move) ops.move(clip.entries, destination) else ops.copy(clip.entries, destination)
+            }
+            operation = null
+            clipboard = null
+            refreshPane(secondaryPane)
+            message = when {
+                result.cancelled -> "Cancelled"
+                result.failed.isEmpty() -> "${result.succeeded} item(s) ${if (clip.move) "moved" else "copied"}"
+                else -> "${result.succeeded} done, ${result.failed.size} failed: ${result.failed.first()}"
+            }
+        }
+    }
+
+    fun clearClipboard() {
+        clipboard = null
+    }
+
+    // ------------------------------------------------------------------ mutate
+
+    fun createFolder(name: String, secondaryPane: Boolean = false) {
+        val location = (if (secondaryPane) secondary else primary).location ?: return
+        viewModelScope.launch {
+            val created = withContext(Dispatchers.IO) { repo.createDirectory(location, name) }
+            message = if (created != null) "Folder created" else "Could not create folder"
+            refreshPane(secondaryPane)
+        }
+    }
+
+    fun createFile(name: String, secondaryPane: Boolean = false) {
+        val location = (if (secondaryPane) secondary else primary).location ?: return
+        viewModelScope.launch {
+            val created = withContext(Dispatchers.IO) { repo.createFile(location, name) }
+            message = if (created != null) "File created" else "Could not create file"
+            refreshPane(secondaryPane)
+        }
+    }
+
+    fun rename(entry: FileEntry, newName: String) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { repo.rename(entry, newName) }
+            message = if (ok) "Renamed" else "Could not rename"
+            refreshPane(entry.location.key in secondary.entries.map { it.location.key })
+        }
+    }
+
+    fun delete(entries: List<FileEntry>, permanently: Boolean = false, secondaryPane: Boolean = false) {
+        if (entries.isEmpty()) return
+        operation = OperationState(if (permanently) "Deleting" else "Moving to recycle bin", "Starting…")
+        viewModelScope.launch {
+            val result: DeleteResult = withContext(Dispatchers.IO) {
+                if (permanently || !prefs.useRecycleBin) {
+                    var count = 0
+                    val failures = mutableListOf<String>()
+                    entries.forEach { entry ->
+                        if (repo.delete(entry)) count++
+                        else failures += entry.name
+                    }
+                    DeleteResult(count, failures)
+                } else {
+                    val trashResult = trashStore.moveToTrash(entries)
+                    DeleteResult(trashResult.succeeded, trashResult.failed)
+                }
+            }
+            operation = null
+            refreshPane(secondaryPane)
+            message = when {
+                result.failed.isEmpty() -> "${result.succeeded} item(s) deleted"
+                else -> "${result.succeeded} deleted, ${result.failed.size} failed"
+            }
+        }
+    }
+
+    private data class DeleteResult(val succeeded: Int, val failed: List<String>)
+
+    fun batchRename(entries: List<FileEntry>, pattern: String) {
+        if (entries.isEmpty()) return
+        operation = OperationState("Renaming", "Starting…")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                var count = 0
+                val failures = mutableListOf<String>()
+                entries.forEachIndexed { index, entry ->
+                    val dot = entry.name.lastIndexOf('.')
+                    val base = if (dot > 0) entry.name.substring(0, dot) else entry.name
+                    val extension = if (dot > 0) entry.name.substring(dot + 1) else ""
+                    var next = pattern
+                        .replace("{name}", base)
+                        .replace("{ext}", extension)
+                        .replace("{n}", (index + 1).toString())
+                    if (next.isBlank()) next = entry.name
+                    if (dot > 0 && extension.isNotEmpty() && !next.endsWith(".$extension")) {
+                        next = "$next.$extension"
+                    }
+                    if (repo.rename(entry, next)) count++ else failures += entry.name
+                }
+                DeleteResult(count, failures)
+            }
+            operation = null
+            refreshPane()
+            message = if (result.failed.isEmpty()) "${result.succeeded} renamed" else
+                "${result.succeeded} renamed, ${result.failed.size} failed"
+        }
+    }
+
+    fun compress(entries: List<FileEntry>) {
+        val destination = primary.location as? Location.Local ?: run {
+            message = "Choose a local folder to create the archive"
+            return
+        }
+        operation = OperationState("Compressing", "Reading files…")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val tempFiles = mutableListOf<File>()
+                runCatching {
+                    val sources = entries.map { entry ->
+                        val local = entry.location as? Location.Local
+                        if (local != null) {
+                            File(local.path)
+                        } else {
+                            val tempDir = File(app.cacheDir, "zip-${UUID.randomUUID()}")
+                            tempDir.mkdirs()
+                            val temp = File(tempDir, entry.name)
+                            repo.openInput(entry)?.use { input ->
+                                temp.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("Could not read ${entry.name}")
+                            tempFiles += tempDir
+                            temp
+                        }
+                    }
+                    val base = if (entries.size == 1) {
+                        entries.first().name.substringBeforeLast('.')
+                    } else {
+                        "Archive"
+                    }
+                    val targetName = ops.uniqueName(destination, "$base.zip")
+                    val target = File(childPath(destination.path, targetName))
+                    val created = ArchiveManager.createZip(sources, target).getOrThrow()
+                    created
+                }.also {
+                    tempFiles.forEach { dir -> dir.deleteRecursively() }
+                }
+            }
+            operation = null
+            refreshPane()
+            message = result.fold(
+                onSuccess = { "Archive created" },
+                onFailure = { "Could not create archive: ${it.message}" },
+            )
+        }
+    }
+
+    fun extract(entry: FileEntry, password: String? = null) {
+        val destination = primary.location as? Location.Local ?: run {
+            message = "Choose a local folder to extract into"
+            return
+        }
+        operation = OperationState("Extracting", entry.name)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val source = entry.location as? Location.Local
+                    val archive = if (source != null) {
+                        File(source.path)
+                    } else {
+                        val temp = File(app.cacheDir, "extract-${System.nanoTime()}-${entry.name}")
+                        repo.openInput(entry)?.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Could not read archive")
+                        temp
+                    }
+                    try {
+                        val folderName = ops.uniqueName(
+                            destination,
+                            ArchiveManager.suggestedExtractName(archive),
+                        )
+                        val target = File(childPath(destination.path, folderName))
+                        ArchiveManager.extract(archive, target, password).getOrThrow()
+                    } finally {
+                        if (source == null) archive.delete()
+                    }
+                }
+            }
+            operation = null
+            refreshPane()
+            message = result.fold(
+                onSuccess = { count -> "$count file(s) extracted" },
+                onFailure = { "Extraction failed: ${it.message}" },
+            )
+        }
+    }
+
+    fun inspect(entry: FileEntry) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (entry.isDirectory) {
+                    var bytes = 0L
+                    var fileCount = 0
+                    var folderCount = 0
+                    val stack = ArrayDeque<File>()
+                    (entry.location as? Location.Local)?.let { stack.add(File(it.path)) }
+                    var guard = 0
+                    while (stack.isNotEmpty() && guard < 300_000) {
+                        val directory = stack.removeLast()
+                        directory.listFiles()?.forEach { child ->
+                            guard++
+                            if (child.isDirectory) {
+                                folderCount++
+                                stack.add(child)
+                            } else {
+                                fileCount++
+                                bytes += child.length()
+                            }
+                        }
+                    }
+                    Inspected(entry, bytes, fileCount, folderCount)
+                } else {
+                    Inspected(entry, entry.size, 1, 0)
+                }
+            }
+            inspected = result
+        }
+    }
+
+    fun saveText(entry: FileEntry, text: String) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { repo.saveText(entry, text) }
+            message = if (ok) "Saved ${entry.name}" else "Could not save ${entry.name}"
+        }
+    }
+
+    suspend fun readText(entry: FileEntry): String? = withContext(Dispatchers.IO) {
+        repo.readText(entry)
+    }
+
+    suspend fun mediaUri(entry: FileEntry): Uri? = withContext(Dispatchers.IO) {
+        runCatching { shareUriBlocking(entry) }.getOrNull()
+    }
+
+    suspend fun loadImageBitmap(entry: FileEntry): ImageBitmap? = withContext(Dispatchers.IO) {
+        thumbnails.loadFull(entry)?.asImageBitmap() ?: runCatching {
+            val uri = mediaUri(entry) ?: return@runCatching null
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                android.graphics.BitmapFactory.decodeStream(input)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun archiveListing(
+        entry: FileEntry,
+        password: String? = null,
+    ): com.anatej.filemanager.core.ArchiveListing? = withContext(Dispatchers.IO) {
+        runCatching {
+            val local = entry.location as? Location.Local
+            val file = if (local != null) {
+                File(local.path)
+            } else {
+                val temp = File(app.cacheDir, "archive-${System.nanoTime()}-${entry.name}")
+                repo.openInput(entry)?.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Could not read archive")
+                temp
+            }
+            try {
+                ArchiveManager.list(file, password)
+            } finally {
+                if (local == null) file.delete()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun appIcon(app: AppEntry, sizePx: Int): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            appRepo.icon(app, sizePx)?.asImageBitmap()
+        }
+
+    fun computeChecksum(entry: FileEntry) {
+        operation = OperationState("Checksum", "Hashing ${entry.name}…")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (file, temporary) = materialize(entry) ?: error("Could not read file")
+                    try {
+                        FileCrypto.sha256(file)
+                    } finally {
+                        if (temporary) file.delete()
+                    }
+                }
+            }
+            operation = null
+            result.onSuccess { checksumInfo = ChecksumInfo(entry, it) }
+                .onFailure { message = "Checksum failed: ${it.message}" }
+        }
+    }
+
+    fun dismissChecksum() {
+        checksumInfo = null
+    }
+
+    fun encryptEntry(entry: FileEntry, password: String) {
+        if (password.length < 6) {
+            message = "Use a password of at least 6 characters"
+            return
+        }
+        val parent = repo.parent(entry.location)
+        if (parent == null) {
+            message = "Cannot write beside this entry"
+            return
+        }
+        operation = OperationState("Encrypting", entry.name)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (source, temporary) = materialize(entry) ?: error("Could not read file")
+                    val encrypted = File(app.cacheDir, "enc-${System.nanoTime()}.anatej")
+                    try {
+                        FileCrypto.encrypt(source, encrypted, password.toCharArray()).getOrThrow()
+                        val name = ops.uniqueName(parent, "${entry.name}.anatej")
+                        if (!ops.copyOne(repo.entryFor(encrypted), parent, name)) {
+                            error("Could not write the encrypted file")
+                        }
+                        name
+                    } finally {
+                        encrypted.delete()
+                        if (temporary) source.delete()
+                    }
+                }
+            }
+            operation = null
+            refreshPane()
+            message = result.fold(
+                onSuccess = { "Encrypted as $it" },
+                onFailure = { "Encryption failed: ${it.message}" },
+            )
+        }
+    }
+
+    fun decryptEntry(entry: FileEntry, password: String) {
+        val parent = repo.parent(entry.location)
+        if (parent == null) {
+            message = "Cannot write beside this entry"
+            return
+        }
+        operation = OperationState("Decrypting", entry.name)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (source, temporary) = materialize(entry) ?: error("Could not read file")
+                    val plain = File(app.cacheDir, "dec-${System.nanoTime()}")
+                    try {
+                        FileCrypto.decrypt(source, plain, password.toCharArray()).getOrThrow()
+                        val desired = if (FileCrypto.isEncrypted(entry.name)) {
+                            entry.name.dropLast(FileCrypto.EXTENSION.length + 1)
+                        } else {
+                            "${entry.name}.decrypted"
+                        }
+                        val name = ops.uniqueName(parent, desired.ifBlank { "decrypted" })
+                        if (!ops.copyOne(repo.entryFor(plain), parent, name)) {
+                            error("Could not write the decrypted file")
+                        }
+                        name
+                    } finally {
+                        plain.delete()
+                        if (temporary) source.delete()
+                    }
+                }
+            }
+            operation = null
+            refreshPane()
+            message = result.fold(
+                onSuccess = { "Decrypted as $it" },
+                onFailure = { "Decryption failed — check the password (${it.message})" },
+            )
+        }
+    }
+
+    private fun materialize(entry: FileEntry): Pair<File, Boolean>? {
+        val local = entry.location as? Location.Local
+        if (local != null) {
+            val file = File(local.path)
+            if (file.isFile) return file to false
+        }
+        val temporary = File(app.cacheDir, "material-${System.nanoTime()}-${entry.name}")
+        val input = repo.openInput(entry) ?: return null
+        return try {
+            input.use { source ->
+                temporary.outputStream().use { target -> source.copyTo(target) }
+            }
+            temporary to true
+        } catch (error: Exception) {
+            temporary.delete()
+            null
+        }
+    }
+
+    fun analyzeCurrentFolder() {
+        primary.location?.let(::analyze)
+            ?: showMessage("Open a local folder first")
+    }
+
+    fun dismissInspected() {
+        inspected = null
+    }
+
+    // -------------------------------------------------------------- bookmarks
+
+    fun addCurrentBookmark() {
+        val location = primary.location ?: return
+        val label = repo.quickName(location)
+        prefs.addBookmark(label, location.key)
+        bookmarks = prefs.bookmarks()
+        message = "Bookmarked $label"
+    }
+
+    fun removeBookmark(key: String) {
+        prefs.removeBookmark(key)
+        bookmarks = prefs.bookmarks()
+    }
+
+    fun openBookmark(key: String) {
+        Location.fromKey(key)?.let { openLocation(it) }
+    }
+
+    fun addCloudFolder(uri: String) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                Uri.parse(uri),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        val document = runCatching { DocumentFile.fromTreeUri(app, Uri.parse(uri)) }.getOrNull()
+        val label = document?.name ?: "Cloud folder"
+        prefs.addCloudFolder(label, uri)
+        cloudFolders = prefs.cloudFolders()
+        message = "Added $label"
+    }
+
+    fun loadRemoteProfiles() {
+        remoteProfiles = prefs.remoteProfiles()
+        screen = Screen.Remote
+    }
+
+    fun saveRemoteProfile(profile: RemoteProfile) {
+        prefs.saveRemoteProfile(profile)
+        remoteProfiles = prefs.remoteProfiles()
+        message = "Saved ${profile.label}"
+    }
+
+    fun removeRemoteProfile(id: String) {
+        prefs.removeRemoteProfile(id)
+        repo.disconnectRemote(id)
+        remoteProfiles = prefs.remoteProfiles()
+        message = "Connection removed"
+    }
+
+    fun openRemoteProfile(profile: RemoteProfile) {
+        openLocation(Location.Remote(profile.id, normalizeRemotePath(profile.basePath)))
+    }
+
+    fun disconnectRemote(id: String) {
+        repo.disconnectRemote(id)
+        message = "Disconnected"
+    }
+
+    fun newRemoteId(): String = UUID.randomUUID().toString()
+
+    fun removeCloudFolder(uri: String) {
+        prefs.removeCloudFolder(uri)
+        cloudFolders = prefs.cloudFolders()
+    }
+
+    fun openCloudFolder(uri: String) {
+        val name = cloudFolders.firstOrNull { it.treeUri == uri }?.label ?: "Cloud"
+        openLocation(Location.Saf(uri, name))
+    }
+
+    fun openRoot() {
+        viewModelScope.launch {
+            val available = withContext(Dispatchers.IO) { RootShell.isAvailable(refresh = true) }
+            rootAvailable = available
+            if (available) {
+                openLocation(Location.Root("/"))
+            } else {
+                message = "Root access is not available on this device"
+            }
+        }
+    }
+
+    fun updateRootEnabled(enabled: Boolean) {
+        prefs.rootEnabled = enabled
+        rootEnabled = enabled
+        if (enabled && !rootAvailable) {
+            viewModelScope.launch {
+                rootAvailable = withContext(Dispatchers.IO) { RootShell.isAvailable(refresh = true) }
+                if (!rootAvailable) message = "No root grant found (su not available)"
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- options
+
+    fun updateShowHidden(value: Boolean) {
+        showHidden = value
+        prefs.showHidden = value
+        refreshPane()
+        if (dualPane) refreshPane(secondaryPane = true)
+    }
+
+    fun updateGridMode(value: Boolean) {
+        gridMode = value
+        prefs.gridMode = value
+    }
+
+    fun updateDualPane(value: Boolean) {
+        dualPane = value
+        prefs.dualPane = value
+        if (value) {
+            val start = primary.location ?: defaultStartLocation()
+            secondary = secondary.copy(location = secondary.location ?: start)
+            if (secondary.entries.isEmpty()) {
+                loadPane(primaryPane = false, secondary.location ?: start)
+            }
+        }
+    }
+
+    fun setSort(spec: SortSpec) {
+        sortSpec = spec
+        prefs.saveSort(spec)
+        refreshPane()
+        if (dualPane) refreshPane(secondaryPane = true)
+    }
+
+    fun setConfirmDelete(value: Boolean) {
+        prefs.confirmDelete = value
+        confirmDeletePref = value
+    }
+
+    fun confirmDelete(): Boolean = confirmDeletePref
+
+    fun setRecycleBin(value: Boolean) {
+        prefs.useRecycleBin = value
+        recycleBinPref = value
+    }
+
+    fun recycleBin(): Boolean = recycleBinPref
+
+    fun setThumbnails(value: Boolean) {
+        prefs.showThumbnails = value
+        thumbnailsPref = value
+    }
+
+    fun thumbnails(): Boolean = thumbnailsPref
+
+    // --------------------------------------------------------------- collections
+
+    fun openCategory(title: String, kind: EntryKind?, recent: Boolean = false) {
+        screen = Screen.Collection
+        collection = CollectionState(title, loading = true)
+        viewModelScope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (recent) media.recent(200) else kind?.let { media.ofKind(it) } ?: emptyList()
+                }.getOrDefault(emptyList())
+            }
+            collection = CollectionState(title, entries, loading = false)
+        }
+    }
+
+    fun openDownloads() {
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (downloads.exists()) {
+            openLocation(Location.Local(downloads.absolutePath))
+        } else {
+            message = "Downloads folder not found"
+        }
+    }
+
+    fun openAppFolder(subdirectory: String) {
+        val root = Environment.getExternalStorageDirectory()
+        val target = File(root, subdirectory)
+        if (target.exists()) openLocation(Location.Local(target.absolutePath))
+        else message = "$subdirectory not found"
+    }
+
+    // -------------------------------------------------------------------- apps
+
+    fun loadApps() {
+        screen = Screen.Apps
+        if (apps.isNotEmpty()) return
+        appsLoading = true
+        viewModelScope.launch {
+            apps = withContext(Dispatchers.IO) { appRepo.installed() }
+            appsLoading = false
+        }
+    }
+
+    fun launchApp(app: AppEntry) {
+        val intent = appRepo.launchIntent(app) ?: run {
+            message = "This app has no launcher activity"
+            return
+        }
+        pendingIntent = intent
+    }
+
+    fun appInfo(app: AppEntry) {
+        pendingIntent = appRepo.infoIntent(app)
+    }
+
+    fun uninstallApp(app: AppEntry) {
+        pendingIntent = appRepo.uninstallIntent(app)
+    }
+
+    fun backupApp(app: AppEntry) {
+        val destination = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            .let { File(it, "Anatej Backups") }
+        operation = OperationState("Backing up", app.label)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { appRepo.backup(app, destination) }
+            operation = null
+            message = result.fold(
+                onSuccess = { "Saved ${it.name}" },
+                onFailure = { "Backup failed: ${it.message}" },
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- analyzer
+
+    fun analyze(location: Location) {
+        val local = location as? Location.Local ?: run {
+            message = "Storage analysis runs on local folders"
+            return
+        }
+        analyzerRoot = location
+        analyzerRunning = true
+        analyzer = null
+        screen = Screen.Analyzer
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching { StorageAnalyzer.analyze(File(local.path)) }.getOrNull()
+            }
+            analyzer = report
+            analyzerRunning = false
+            if (report == null) message = "Could not analyse this folder"
+        }
+    }
+
+    // ------------------------------------------------------------------- trash
+
+    fun loadTrash() {
+        screen = Screen.Trash
+        trashItems = trashStore.list().sortedByDescending { it.deletedAt }
+    }
+
+    fun restoreTrash(item: TrashItem) {
+        operation = OperationState("Restoring", item.name)
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { trashStore.restore(item) }
+            operation = null
+            trashItems = trashStore.list().sortedByDescending { it.deletedAt }
+            message = if (ok) "Restored ${item.name}" else "Could not restore ${item.name}"
+        }
+    }
+
+    fun deleteTrash(item: TrashItem) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { trashStore.deleteForever(item) }
+            trashItems = trashStore.list().sortedByDescending { it.deletedAt }
+            message = "Deleted permanently"
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { trashStore.empty() }
+            trashItems = emptyList()
+            message = "Recycle bin emptied"
+        }
+    }
+
+    // ------------------------------------------------------------------ search
+
+    fun updateSearchContent(value: Boolean) {
+        searchContent = value
+    }
+
+    fun search(query: String, content: Boolean = searchContent) {
+        searchQuery = query
+        searchContent = content
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            searchResults = emptyList()
+            searchRunning = false
+            return
+        }
+        val location = primary.location
+        val root = (location as? Location.Local)?.let { File(it.path) }
+        if (root == null) {
+            searchResults = emptyList()
+            message = "Search currently runs on local folders"
+            return
+        }
+        searchRunning = true
+        screen = Screen.Search
+        searchJob = viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                runCatching {
+                    SearchEngine.search(root, query, searchContent)
+                }.getOrDefault(emptyList())
+            }
+            searchResults = results
+            searchRunning = false
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        searchQuery = ""
+        searchResults = emptyList()
+        searchRunning = false
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    fun pane(secondaryPane: Boolean): PaneState = if (secondaryPane) secondary else primary
+
+    fun formatSize(bytes: Long): String = formatBytes(bytes)
+
+    fun currentRoot(): Location? = primary.location
+
+    fun pathTo(location: Location): List<Pair<String, String>> = when (location) {
+        is Location.Local -> com.anatej.filemanager.core.breadcrumbs(location.path).map { (path, label) ->
+            Location.Local(path).key to label
+        }
+
+        is Location.Root -> com.anatej.filemanager.core.breadcrumbs(location.path).map { (path, label) ->
+            Location.Root(path).key to label
+        }
+
+        is Location.Saf -> breadcrumbsForSaf(location)
+        is Location.Remote -> breadcrumbsForRemote(location)
+    }
+
+    private fun breadcrumbsForSaf(location: Location.Saf): List<Pair<String, String>> {
+        val result = mutableListOf<Pair<String, String>>()
+        result += Location.Saf(location.treeUri, location.name).key to location.name
+        if (location.relativePath.isBlank()) return result
+        var running = ""
+        for (part in location.relativePath.trim('/').split('/')) {
+            running = if (running.isEmpty()) part else "$running/$part"
+            result += Location.Saf(location.treeUri, location.name, running).key to part
+        }
+        return result
+    }
+
+    private fun breadcrumbsForRemote(location: Location.Remote): List<Pair<String, String>> {
+        val label = prefs.remoteProfile(location.profileId)?.label ?: "Remote"
+        val result = mutableListOf<Pair<String, String>>()
+        result += Location.Remote(location.profileId, "/").key to label
+        val normalized = normalizeRemotePath(location.path)
+        if (normalized == "/") return result
+        var running = "/"
+        for (part in normalized.trim('/').split('/')) {
+            running = remoteChildPath(running, part)
+            result += Location.Remote(location.profileId, running).key to part
+        }
+        return result
+    }
+
+    fun navigateBreadcrumb(token: String) {
+        Location.fromKey(token)?.let { openLocation(it) }
+    }
+
+    fun parentLocation(location: Location): Location? = repo.parent(location)
+
+    fun isLocationAccessible(location: Location): Boolean = repo.exists(location)
+
+    fun rootEntry(name: String): FileEntry? = null
+
+    override fun onCleared() {
+        super.onCleared()
+        thumbnails.clear()
+    }
+}
