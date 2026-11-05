@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -64,7 +65,6 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sort
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
@@ -103,7 +103,6 @@ import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.SortMode
 import com.anatej.filemanager.core.SortSpec
 import com.anatej.filemanager.core.formatBytes
-import com.anatej.filemanager.core.remoteName
 import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.AnatejConfirmDialog
 import com.anatej.filemanager.ui.AnatejInputDialog
@@ -220,22 +219,21 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             )
         } else {
             BrowserTopBar(
-                title = pane.location?.let { locationTitle(it) } ?: "Files",
-                subtitle = pane.location?.let(::locationSubtitle) ?: "",
+                title = pane.location?.let(vm::locationTitle) ?: "Files",
+                subtitle = pane.location?.let(vm::locationSubtitle) ?: "",
                 onMenu = onOpenDrawer,
                 onBack = {
                     if (!vm.goBack()) vm.navigateUp()
                 },
                 onSearch = vm::openSearch,
-                onSort = { showSort = true },
                 onMore = { showOverflow = true },
-                onBookmark = vm::addCurrentBookmark,
             )
             BrowserOverflowMenu(
                 expanded = showOverflow,
                 onDismiss = { showOverflow = false },
                 onNewFolder = { showNewFolder = true; showOverflow = false },
                 onNewFile = { showNewFile = true; showOverflow = false },
+                onSort = { showOverflow = false; showSort = true },
                 onSelectAll = { vm.selectAll(); showOverflow = false },
                 onBookmark = { vm.addCurrentBookmark(); showOverflow = false },
                 onCloud = { host.pickCloudFolder(); showOverflow = false },
@@ -262,6 +260,7 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             onSelect = vm::selectTab,
             onClose = vm::closeTab,
             onAdd = vm::addTab,
+            labelFor = vm::locationTitle,
         )
         BreadcrumbBar(
             crumbs = pane.location?.let(vm::pathTo) ?: emptyList(),
@@ -479,9 +478,7 @@ private fun BrowserTopBar(
     onMenu: () -> Unit,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    onSort: () -> Unit,
     onMore: () -> Unit,
-    onBookmark: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
@@ -511,14 +508,8 @@ private fun BrowserTopBar(
                 )
             }
         }
-        IconButton(onClick = onBookmark) {
-            Icon(Icons.Outlined.StarBorder, contentDescription = "Bookmark", tint = TextSecondary)
-        }
         IconButton(onClick = onSearch) {
             Icon(Icons.Outlined.Search, contentDescription = "Search", tint = TextSecondary)
-        }
-        IconButton(onClick = onSort) {
-            Icon(Icons.Outlined.Sort, contentDescription = "Sort", tint = TextSecondary)
         }
         IconButton(onClick = onMore) {
             Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
@@ -614,6 +605,7 @@ private fun BrowserOverflowMenu(
     onDismiss: () -> Unit,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
+    onSort: () -> Unit,
     onSelectAll: () -> Unit,
     onBookmark: () -> Unit,
     onCloud: () -> Unit,
@@ -634,6 +626,7 @@ private fun BrowserOverflowMenu(
     ) {
         MenuItem(Icons.Outlined.CreateNewFolder, "New folder", onNewFolder)
         MenuItem(Icons.Outlined.NoteAdd, "New file", onNewFile)
+        MenuItem(Icons.Outlined.Sort, "Sort and view…", onSort)
         MenuItem(Icons.Outlined.SelectAll, "Select all", onSelectAll)
         MenuItem(Icons.Outlined.BookmarkAdd, "Bookmark this folder", onBookmark)
         MenuItem(Icons.Outlined.Cloud, "Add cloud / SD folder", onCloud)
@@ -741,6 +734,7 @@ private fun TabStrip(
     onSelect: (Int) -> Unit,
     onClose: (Int) -> Unit,
     onAdd: () -> Unit,
+    labelFor: (Location) -> String,
 ) {
     Row(
         modifier = Modifier
@@ -769,11 +763,11 @@ private fun TabStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    tab.location.label.ifBlank { "Storage" },
+                    labelFor(tab.location),
                     color = if (selected) Gold else TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
-                    modifier = Modifier.width(86.dp),
+                    modifier = Modifier.widthIn(min = 70.dp, max = 160.dp),
                     overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = { onClose(index) }, modifier = Modifier.size(22.dp)) {
@@ -943,7 +937,7 @@ private fun PaneView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    pane.location?.label?.ifBlank { "Storage" } ?: "—",
+                    pane.location?.let(vm::locationTitle) ?: "—",
                     color = Gold,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
@@ -1301,17 +1295,3 @@ private fun SheetAction(
 private fun meta(entry: FileEntry): String =
     if (entry.isDirectory) "Folder · ${formatShortDate(entry.lastModified)}"
     else "${formatBytes(entry.size)} · ${formatShortDate(entry.lastModified)}"
-
-private fun locationTitle(location: Location): String = when (location) {
-    is Location.Local -> location.path.substringAfterLast('/').ifBlank { "Storage" }
-    is Location.Root -> location.path.substringAfterLast('/').ifBlank { "Root" }
-    is Location.Saf -> location.relativePath.substringAfterLast('/').ifBlank { location.name }
-    is Location.Remote -> remoteName(location.path).ifBlank { "Remote" }
-}
-
-private fun locationSubtitle(location: Location): String = when (location) {
-    is Location.Local -> location.path
-    is Location.Root -> "root · ${location.path}"
-    is Location.Saf -> location.relativePath.ifBlank { "Document tree" }
-    is Location.Remote -> "remote · ${location.path}"
-}

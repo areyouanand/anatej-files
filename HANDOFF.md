@@ -3,8 +3,10 @@
 **Date:** 2026-11-05
 **Workspace:** `F:\AI stuff\Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug variant `com.anatej.filemanager.debug`)
-**Status:** debug build green, 38 JVM tests green, **not installed on any device** per the
-owner's instruction.
+**Status:** debug build green, 38 JVM tests green, installed and launched on the CPH2841
+(Android 17). Verified at runtime: All files access grant, internal-storage browsing, volume
+title/breadcrumb, storage-card navigation, and the Matrix theme (rain, terminal chrome). The
+rest of the device checklist below is still pending.
 
 ---
 
@@ -46,9 +48,18 @@ Anatej Wallet themes and nine accent gradients. Key pieces:
 
 ## 3. Device pass still required
 
-Nothing has been installed on the connected phone. The following need a manual pass:
+The debug APK is installed on the CPH2841. Verified so far:
 
-1. **All files access** (`MANAGE_EXTERNAL_STORAGE`) on Android 11+; SD card listing and writes.
+- Launch and cold start
+- **All files access** grant through the system settings screen
+- Internal-storage listing at `/storage/emulated/0`
+- Volume-aware title, tab label and breadcrumb (`Internal storage`, not `0`)
+- Home storage card opens the volume browser
+- Matrix theme switch (rain, terminal typography and chrome)
+
+Still to verify:
+
+1. **SD card** listing and writes; USB volume if available.
 2. **SAF**: open a Google Drive/OneDrive tree, browse, copy a local file in, copy a cloud file
    out, rename and delete.
 3. **Root**: on a rooted device, grant `su`, list `/data`, open a text file, save it, delete.

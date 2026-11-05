@@ -148,7 +148,7 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
 
         item {
             StorageOverview(volume = primaryVolume, volumeCount = vm.volumes.size) {
-                vm.onSettings()
+                if (primaryVolume != null) vm.openLocation(primaryVolume.location) else vm.onSettings()
             }
         }
 

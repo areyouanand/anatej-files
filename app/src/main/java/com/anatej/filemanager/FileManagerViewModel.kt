@@ -225,7 +225,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         rootAvailable = RootShell.isAvailable()
         val start = prefs.lastLocationKey
             ?.let { Location.fromKey(it) }
-            ?.takeIf { it is Location.Local && repo.exists(it) }
+            ?.takeIf {
+                it is Location.Local && repo.exists(it) &&
+                    !it.path.startsWith(app.filesDir.absolutePath)
+            }
             ?: defaultStartLocation()
         primary = PaneState(location = start)
         secondary = PaneState(location = start)
@@ -1349,16 +1352,62 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun currentRoot(): Location? = primary.location
 
     fun pathTo(location: Location): List<Pair<String, String>> = when (location) {
-        is Location.Local -> com.anatej.filemanager.core.breadcrumbs(location.path).map { (path, label) ->
-            Location.Local(path).key to label
-        }
-
+        is Location.Local -> localBreadcrumbs(location)
         is Location.Root -> com.anatej.filemanager.core.breadcrumbs(location.path).map { (path, label) ->
             Location.Root(path).key to label
         }
 
         is Location.Saf -> breadcrumbsForSaf(location)
         is Location.Remote -> breadcrumbsForRemote(location)
+    }
+
+    private fun localBreadcrumbs(location: Location.Local): List<Pair<String, String>> {
+        val volume = volumes.firstOrNull { location.path == it.location.path || location.path.startsWith(it.location.path + "/") }
+        if (volume == null) {
+            return com.anatej.filemanager.core.breadcrumbs(location.path).map { (path, label) ->
+                Location.Local(path).key to label
+            }
+        }
+        val result = mutableListOf<Pair<String, String>>()
+        result += volume.location.key to volume.name
+        val relative = location.path.removePrefix(volume.location.path).trim('/')
+        if (relative.isNotEmpty()) {
+            var running = volume.location.path
+            for (part in relative.split('/')) {
+                running = childPath(running, part)
+                result += Location.Local(running).key to part
+            }
+        }
+        return result
+    }
+
+    fun locationTitle(location: Location): String = when (location) {
+        is Location.Local -> {
+            volumes.firstOrNull { it.location.path == location.path }?.name
+                ?: if (location.path == app.filesDir.absolutePath) "App storage"
+                else File(location.path).name.ifBlank { "Storage" }
+        }
+
+        is Location.Root -> if (location.path == "/") "Root" else remoteName(location.path)
+        is Location.Saf -> location.relativePath.substringAfterLast('/').ifBlank { location.name }
+        is Location.Remote -> {
+            val profile = prefs.remoteProfile(location.profileId)
+            if (normalizeRemotePath(location.path) == "/") {
+                profile?.label ?: "Remote"
+            } else {
+                remoteName(location.path).ifBlank { profile?.label ?: "Remote" }
+            }
+        }
+    }
+
+    fun locationSubtitle(location: Location): String = when (location) {
+        is Location.Local -> location.path
+        is Location.Root -> if (location.path == "/") "root · /" else "root · ${location.path}"
+        is Location.Saf -> location.relativePath.ifBlank { "Document tree · ${location.name}" }
+        is Location.Remote -> {
+            val profile = prefs.remoteProfile(location.profileId)
+            "${profile?.type?.label ?: "Remote"} · ${location.path}"
+        }
     }
 
     private fun breadcrumbsForSaf(location: Location.Saf): List<Pair<String, String>> {

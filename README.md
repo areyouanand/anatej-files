@@ -215,10 +215,12 @@ Run with:
 
 ## Status
 
-**1.0.0 is build- and unit-test verified, not device-installed.** The debug APK and all 38 JVM
-tests pass locally. Per the owner's instruction, nothing has been installed on a connected
-phone yet, so camera-free runtime flows (All files access, SAF providers, root grants, remote
-servers and the viewers) still need a device pass.
+**1.0.0 is build-, unit-test and initial-device verified.** The debug APK is installed on the
+CPH2841 (Android 17, package `com.anatej.filemanager.debug`). Runtime checks completed:
+launch, All files access, internal-storage listing, friendly volume title/breadcrumb, the
+storage card actually opening the volume, and switching the whole UI to **Matrix** with its
+1/0 rain and terminal chrome. The remaining device checklist (SAF, root, remote servers,
+archives, viewers, recycle bin, encryption and dual pane) still needs a pass.
 
 ## License
 
