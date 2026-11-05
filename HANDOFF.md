@@ -2,97 +2,143 @@
 
 **Date:** 2026-11-05
 **Workspace:** `F:\AI stuff\Anatej File Manager`
-**Package:** `com.anatej.filemanager` (debug variant `com.anatej.filemanager.debug`)
-**Status:** debug build green, 38 JVM tests green, installed and launched on the CPH2841
-(Android 17). Verified at runtime: All files access grant, internal-storage browsing, volume
-title/breadcrumb, storage-card navigation, and the Matrix theme (rain, terminal chrome). The
-rest of the device checklist below is still pending.
+**Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
+**License:** GPL-3.0
+**Status:** debug + release builds green, 38 JVM tests green. The debug build was installed and
+launched on the CPH2841 (Android 17). The phone was taken away before the final UI pass could be
+installed and re-checked on hardware.
 
 ---
 
-## 1. What was built
+## 1. What this is
 
-An Android 9+ (minSdk 28, target/compile 36) Kotlin + Jetpack Compose file manager with the six
-Anatej Wallet themes and nine accent gradients. Key pieces:
+A Kotlin + Jetpack Compose file manager (minSdk 28, compile/target 36) with the six Anatej Wallet
+themes and nine accent gradients. It covers local storage, SAF cloud folders, root browsing, FTP/
+FTPS, SFTP, SMB, WebDAV, archives, a recycle bin, storage analysis, app backups, viewers,
+checksums and password-based file encryption.
 
-| Area | Files |
-|---|---|
-| App shell, permissions, drawer, properties | `MainActivity.kt` |
-| Navigation, tabs, panes, operations, features | `FileManagerViewModel.kt` |
-| Location/entry model, sorting, paths | `core/Models.kt` |
-| Local/root/SAF/remote dispatch | `core/FileRepository.kt` |
-| Streaming copy/move | `core/FileOps.kt` |
-| Recycle bin | `core/TrashStore.kt` |
-| ZIP/7z/TAR/gz/bz2/xz/RAR | `core/ArchiveManager.kt` |
-| FTP/FTPS, SFTP, SMB, WebDAV | `core/RemoteClients.kt` |
-| AES-256-GCM encryption, SHA-256 | `core/FileCrypto.kt` |
-| Root shell and listing parser | `core/RootShell.kt` |
-| Analyzer, search, media, apps | `core/StorageAnalyzer.kt`, `SearchEngine.kt`, `MediaRepository.kt`, `AppRepository.kt` |
-| Six themes, accents, shapes, type, motion | `ui/theme/*` |
-| Compose design system | `ui/Common.kt`, `FileVisuals.kt`, `AppDrawer.kt` |
-| Screens | `ui/screens/*` |
+## 2. Device pass already completed (CPH2841, Android 17)
 
-## 2. Verification performed
+Installed with:
+
+```bash
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+```
+
+Confirmed by hand / screenshots / logcat:
+
+- Cold launch succeeds; process stays alive; no `FATAL EXCEPTION`.
+- **All files access** granted through the ColorOS settings UI (shell `appops` is blocked on this
+  device). After the grant, the home banner disappeared.
+- Internal storage browses at `/storage/emulated/0`; folders (Android, ColorOS, DCIM, Documents,
+  Download, Movies, Music, My Music, Pictures) render with names, dates and folder glyphs.
+- Home storage card opens the volume browser (it previously opened Settings).
+- Volume-aware title/tab/breadcrumb: “Internal storage”, not “0” / `storage/emulated/0`.
+- Theme engine switched live to **Matrix** (1/0 rain, terminal monospace and chrome) and back.
+- No crash in `adb logcat` during browse/theme changes.
+
+### Final UI pass built but NOT installed
+
+The phone was taken before these could be re-installed and visually checked:
+
+1. **Home duplicate removed** — the large storage card plus the “STORAGE → Internal storage” row
+   were both showing the same volume. The list now appears only as “Other storage” for extra
+   volumes (SD/USB); a single-volume phone shows only the card.
+2. **Browser chrome collapsed at a volume root** — previously three “Internal storage” labels
+   (title, tab, breadcrumb). The single-tab strip is hidden when there is only one tab, and the
+   breadcrumb is hidden at the root. New tab / Refresh move to the overflow menu.
+3. **Overflow menu anchoring** — the three-dot menu and sort menu now render inside a `Box` that
+   also contains the three-dot button, so the dropdown opens next to the button instead of far
+   away. The selection-mode three-dot menu is anchored the same way.
+4. **About screen** — Settings → About now opens a dedicated screen with app/version/package,
+   feature list, privacy notes, GPL-3.0 licence summary and build credits.
+
+To install the latest build:
+
+```bash
+adb install -r -g "app/build/outputs/apk/debug/app-debug.apk"
+```
+
+## 3. Build and test status
 
 ```bash
 ./gradlew :app:testDebugUnitTest   # 38 tests, 0 failures
 ./gradlew :app:assembleDebug       # BUILD SUCCESSFUL
+./gradlew :app:assembleRelease     # BUILD SUCCESSFUL, R8 + resource shrinking
+./gradlew :app:lintDebug           # BUILD SUCCESSFUL (warnings only)
 ```
 
-- Unit tests: `ModelsTest`, `ThemeCatalogTest`, `RootShellTest`, `FileCryptoTest`,
-  `ArchiveManagerTest`.
-- Debug APK: `app/build/outputs/apk/debug/app-debug.apk` (ABI splits disabled; the remote and
-  archive libraries are pure Java, so a universal APK is intended).
-- Release build: R8 + resource shrinking enabled; see `README.md` for signing. An unsigned
-  `assembleRelease` has not been run in this session.
+Artifacts:
 
-## 3. Device pass still required
+```
+app/build/outputs/apk/debug/app-debug.apk                 (~72 MB, debug, signed)
+app/build/outputs/apk/release/app-release-unsigned.apk   (~11.6 MB, unsigned)
+```
 
-The debug APK is installed on the CPH2841. Verified so far:
+The debug APK is large because debug does not shrink and bundles BouncyCastle, sshj, jcifs-ng,
+OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
 
-- Launch and cold start
-- **All files access** grant through the system settings screen
-- Internal-storage listing at `/storage/emulated/0`
-- Volume-aware title, tab label and breadcrumb (`Internal storage`, not `0`)
-- Home storage card opens the volume browser
-- Matrix theme switch (rain, terminal typography and chrome)
+## 4. Feature map
 
-Still to verify:
+| Area | Implementation |
+|---|---|
+| Local/SD/USB browsing | `core/FileRepository.kt`, `StorageVolumes.kt` |
+| Tabs, dual pane, selection, operations | `FileManagerViewModel.kt`, `ui/screens/BrowserScreen.kt` |
+| Root browsing | `core/RootShell.kt` (`su` + toybox listing parser) |
+| SAF cloud folders | `DocumentFile` branch in `FileRepository.kt` |
+| FTP/FTPS, SFTP, SMB, WebDAV | `core/RemoteClients.kt` |
+| Copy/move between all backends | `core/FileOps.kt` |
+| Recycle bin (30 days) | `core/TrashStore.kt` |
+| Archives | `core/ArchiveManager.kt` |
+| Checksums + encryption | `core/FileCrypto.kt` |
+| Search / analyzer / media / apps | `SearchEngine.kt`, `StorageAnalyzer.kt`, `MediaRepository.kt`, `AppRepository.kt` |
+| Viewers | `ui/screens/ViewerScreens.kt` |
+| Six themes, accents, motion | `ui/theme/*` |
+| Home, settings, about, remote, trash, apps, analyzer, search | `ui/screens/*` |
 
-1. **SD card** listing and writes; USB volume if available.
-2. **SAF**: open a Google Drive/OneDrive tree, browse, copy a local file in, copy a cloud file
-   out, rename and delete.
-3. **Root**: on a rooted device, grant `su`, list `/data`, open a text file, save it, delete.
-4. **Remote**: one FTP, one SFTP, one SMB share and one WebDAV server. Verify list, download,
-   upload, mkdir, rename and delete; check connection reuse and failure messages.
-5. **Archives**: ZIP create/extract, TAR.GZ, 7z, password RAR; zip-slip safety is unit-tested.
-6. **Viewers**: image pinch/double-tap zoom and paging, PDF multi-page rendering, video/audio
-   playback, text editor save (local, SAF, root, remote).
-7. **Recycle bin**: delete local and remote items, restore to the original folder, empty bin.
-8. **Encryption**: encrypt/decrypt a large file, wrong password, then delete both copies.
-9. **Theme pass**: switch all six themes and every accent; confirm the per-theme row layouts,
-   ambient motion (Animated/Static/Off), dialogs and settings pickers.
-10. **Dual pane** in portrait and landscape; tab close/add; back stack.
+## 5. Remaining device checklist
 
-## 4. Known limitations / deliberate trade-offs
+1. Latest UI pass: duplicate storage, root chrome, anchored three-dot menus, About screen.
+2. SD card and USB volume listing/writes.
+3. SAF: Drive/OneDrive tree, copy in/out, rename, delete.
+4. Root: grant `su`, list `/data`, edit/save a text file, delete.
+5. Remote: one server of each type; list, download, upload, mkdir, rename, delete; failure/
+   reconnect behaviour.
+6. Archives: ZIP create/extract, TAR.GZ, 7z, password RAR, zip-slip safety.
+7. Viewers: image zoom/paging, PDF multi-page, video/audio, text editor save on local/SAF/root/
+   remote.
+8. Recycle bin: local + remote delete, restore, empty.
+9. Encryption: large file round trip, wrong password, cleanup.
+10. All six themes and accents; Animated/Static/Off motion; per-theme rows.
+11. Dual pane portrait/landscape, tab add/close, back stack.
 
-- Remote passwords are stored in app-private `SharedPreferences` **unencrypted**. Documented in
-  the README. A Keystore-wrapped credential store is the next security task.
-- SFTP uses `PromiscuousVerifier` (accepts any host key). Host-key pinning is not implemented.
-- ZIP passwords are not supported (7z and RAR are).
-- FTP server, casting, SMB share discovery, SSH keys and widgets are not implemented; listed in
-  the README rather than silently missing.
-- Remote thumbnails are skipped for performance; full image viewing downloads on demand.
-- The test suite is JVM-only. Compose UI, SAF, root, remote clients and MkDocs need a device or
-  emulator.
-- The debug APK is large (~72 MB) because no shrinking runs on debug and BouncyCastle/sshj/
-  jcifs-ng/OkHttp are bundled. Release R8 should reduce it substantially.
+## 6. Known limitations / security notes
 
-## 5. Suggested next steps
+- Remote passwords are stored **unencrypted** in app-private `SharedPreferences`. Use dedicated
+  accounts; Keystore-backed encryption is the next security task.
+- SFTP uses `PromiscuousVerifier` and accepts any host key. Host-key pinning is not implemented.
+- SSH key authentication is not implemented (password only).
+- ZIP passwords are not supported (7z and RAR passwords are).
+- SMB share discovery is not implemented; enter a share path.
+- FTP server mode, casting, widgets and cloud sync accounts are not implemented.
+- Remote thumbnails are skipped; full images download on demand.
+- Test suite is JVM-only. Compose UI, SAF, root, remote clients and media need a device/emulator.
+- No professional security audit.
 
-1. Device pass over the list in §3; fix any layout/insets issues found.
-2. Keystore-backed encryption for remote passwords and SFTP known-host pinning.
-3. FTP server and a share-sheet "Send to Anatej" target.
-4. Unit tests for `RemoteModels` path helpers and `FileOps` unique-name logic (Android-free).
-5. Instrumented Compose tests for the browser selection bar and theme picker.
-6. Optional: media casting via Media3/Cast, and home-screen widgets for bookmarks/recents.
+## 7. Git state
+
+```
+e9aa49a Device pass fixes: storage card navigation, volume labels and browser top bar
+64adf07 Anatej Files 1.0.0: open-source Compose file manager with Anatej themes
+```
+
+The final UI pass (duplicate storage removal, root chrome collapse, anchored menus, About screen)
+is in the working tree as the next commit.
+
+## 8. Suggested next steps
+
+1. Reinstall the latest debug APK and visually check the four final UI changes (§2).
+2. Finish the device checklist in §5.
+3. Encrypt remote credentials with an Android Keystore key; pin SFTP host keys.
+4. Add tests for `FileOps.uniqueName`, remote path helpers and `FileCrypto` streaming edge cases.
+5. Optional: FTP server, casting, widgets, SMB discovery and ZIP password support.

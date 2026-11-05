@@ -230,41 +230,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         item {
             SectionLabel("About")
             Spacer(Modifier.height(8.dp))
-            AnatejCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(Gold.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Outlined.Folder, contentDescription = null, tint = Gold)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Anatej Files", color = TextPrimary, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "A local-first file manager with tabs, dual pane, archives, a recycle bin, " +
-                        "storage analysis, app backups, root browsing, SAF cloud folders and the " +
-                        "six-theme Anatej design language shared with Anatej Wallet.",
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Open source · GPL-3.0 · no account, no analytics. Network permission is " +
-                        "present only for future remote storage; files are never uploaded.",
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodySmall,
+            AnatejCard(contentPadding = PaddingValues(4.dp)) {
+                SettingAction(
+                    icon = Icons.Outlined.Info,
+                    title = "About Anatej Files",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · GPL-3.0",
+                    trailing = "OPEN",
+                    onClick = vm::onAbout,
                 )
             }
         }

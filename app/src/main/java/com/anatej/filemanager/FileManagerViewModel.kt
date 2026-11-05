@@ -105,6 +105,7 @@ sealed interface Screen {
     data object Analyzer : Screen
     data object Trash : Screen
     data object Remote : Screen
+    data object About : Screen
     data object Search : Screen
     data object Collection : Screen
     data class TextEditor(val entry: FileEntry) : Screen
@@ -285,6 +286,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun onSettings() {
         screen = Screen.Settings
+    }
+
+    fun onAbout() {
+        screen = Screen.About
     }
 
     fun openSearch() {

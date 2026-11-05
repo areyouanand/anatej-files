@@ -59,6 +59,7 @@ import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
 import com.anatej.filemanager.ui.screens.AnalyzerScreen
+import com.anatej.filemanager.ui.screens.AboutScreen
 import com.anatej.filemanager.ui.screens.AppsScreen
 import com.anatej.filemanager.ui.screens.ArchiveViewerScreen
 import com.anatej.filemanager.ui.screens.BrowserScreen
@@ -232,6 +233,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     Screen.Analyzer -> AnalyzerScreen(vm)
                     Screen.Trash -> TrashScreen(vm)
                     Screen.Remote -> RemoteScreen(vm)
+                    Screen.About -> AboutScreen(vm)
                     Screen.Search -> SearchScreen(vm)
                     Screen.Collection -> CollectionScreen(vm)
                     is Screen.TextEditor -> TextEditorScreen(vm, screen.entry)

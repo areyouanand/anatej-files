@@ -85,6 +85,7 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     val host = LocalHostActions.current
     val spec = LocalAnatejSpec.current
     val primaryVolume = vm.volumes.firstOrNull()
+    val extraVolumes = vm.volumes.drop(1)
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
@@ -191,11 +192,11 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             }
         }
 
-        if (vm.volumes.isNotEmpty()) {
+        if (extraVolumes.isNotEmpty()) {
             item {
-                SectionLabel("Storage")
+                SectionLabel("Other storage")
                 Spacer(Modifier.height(8.dp))
-                vm.volumes.forEach { volume ->
+                extraVolumes.forEach { volume ->
                     PlaceRow(
                         icon = Icons.Outlined.Storage,
                         title = volume.name,

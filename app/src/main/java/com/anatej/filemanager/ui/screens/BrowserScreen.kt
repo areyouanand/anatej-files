@@ -196,27 +196,28 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                     deleteTarget = pane.selectedEntries to false
                 },
                 onMore = { selectionMenu = true },
-            )
-            SelectionActionsMenu(
-                expanded = selectionMenu,
-                onDismiss = { selectionMenu = false },
-                onCompress = {
-                    vm.compress(pane.selectedEntries)
-                    selectionMenu = false
-                },
-                onBatchRename = {
-                    showBatchRename = true
-                    selectionMenu = false
-                },
-                onInspect = {
-                    pane.selectedEntries.firstOrNull()?.let(vm::inspect)
-                    selectionMenu = false
-                },
-                onShare = {
-                    vm.share(pane.selectedEntries)
-                    selectionMenu = false
-                },
-            )
+            ) {
+                SelectionActionsMenu(
+                    expanded = selectionMenu,
+                    onDismiss = { selectionMenu = false },
+                    onCompress = {
+                        vm.compress(pane.selectedEntries)
+                        selectionMenu = false
+                    },
+                    onBatchRename = {
+                        showBatchRename = true
+                        selectionMenu = false
+                    },
+                    onInspect = {
+                        pane.selectedEntries.firstOrNull()?.let(vm::inspect)
+                        selectionMenu = false
+                    },
+                    onShare = {
+                        vm.share(pane.selectedEntries)
+                        selectionMenu = false
+                    },
+                )
+            }
         } else {
             BrowserTopBar(
                 title = pane.location?.let(vm::locationTitle) ?: "Files",
@@ -227,46 +228,54 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 },
                 onSearch = vm::openSearch,
                 onMore = { showOverflow = true },
-            )
-            BrowserOverflowMenu(
-                expanded = showOverflow,
-                onDismiss = { showOverflow = false },
-                onNewFolder = { showNewFolder = true; showOverflow = false },
-                onNewFile = { showNewFile = true; showOverflow = false },
-                onSort = { showOverflow = false; showSort = true },
-                onSelectAll = { vm.selectAll(); showOverflow = false },
-                onBookmark = { vm.addCurrentBookmark(); showOverflow = false },
-                onCloud = { host.pickCloudFolder(); showOverflow = false },
-                onAnalyze = { vm.primary.location?.let(vm::analyze); showOverflow = false },
-                onDual = { vm.updateDualPane(!vm.dualPane); showOverflow = false },
-                onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
-                onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
-                onSettings = { vm.onSettings(); showOverflow = false },
-                dual = vm.dualPane,
-                hidden = vm.showHidden,
-                grid = vm.gridMode,
-            )
-            SortMenu(
-                expanded = showSort,
-                onDismiss = { showSort = false },
-                sort = vm.sortSpec,
-                onSort = vm::setSort,
-            )
+            ) {
+                BrowserOverflowMenu(
+                    expanded = showOverflow,
+                    onDismiss = { showOverflow = false },
+                    onNewFolder = { showNewFolder = true; showOverflow = false },
+                    onNewFile = { showNewFile = true; showOverflow = false },
+                    onNewTab = { vm.addTab(); showOverflow = false },
+                    onRefresh = { vm.refreshPane(); showOverflow = false },
+                    onSort = { showOverflow = false; showSort = true },
+                    onSelectAll = { vm.selectAll(); showOverflow = false },
+                    onBookmark = { vm.addCurrentBookmark(); showOverflow = false },
+                    onCloud = { host.pickCloudFolder(); showOverflow = false },
+                    onAnalyze = { vm.primary.location?.let(vm::analyze); showOverflow = false },
+                    onDual = { vm.updateDualPane(!vm.dualPane); showOverflow = false },
+                    onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
+                    onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
+                    onSettings = { vm.onSettings(); showOverflow = false },
+                    dual = vm.dualPane,
+                    hidden = vm.showHidden,
+                    grid = vm.gridMode,
+                )
+                SortMenu(
+                    expanded = showSort,
+                    onDismiss = { showSort = false },
+                    sort = vm.sortSpec,
+                    onSort = vm::setSort,
+                )
+            }
         }
 
-        TabStrip(
-            tabs = vm.tabs,
-            active = vm.activeTab,
-            onSelect = vm::selectTab,
-            onClose = vm::closeTab,
-            onAdd = vm::addTab,
-            labelFor = vm::locationTitle,
-        )
-        BreadcrumbBar(
-            crumbs = pane.location?.let(vm::pathTo) ?: emptyList(),
-            onOpen = vm::navigateBreadcrumb,
-            onRefresh = { vm.refreshPane() },
-        )
+        val crumbs = pane.location?.let(vm::pathTo) ?: emptyList()
+        if (vm.tabs.size > 1) {
+            TabStrip(
+                tabs = vm.tabs,
+                active = vm.activeTab,
+                onSelect = vm::selectTab,
+                onClose = vm::closeTab,
+                onAdd = vm::addTab,
+                labelFor = vm::locationTitle,
+            )
+        }
+        if (crumbs.size > 1) {
+            BreadcrumbBar(
+                crumbs = crumbs,
+                onOpen = vm::navigateBreadcrumb,
+                onRefresh = { vm.refreshPane() },
+            )
+        }
         if (vm.clipboard != null) {
             ClipboardBar(
                 count = vm.clipboard!!.entries.size,
@@ -479,6 +488,7 @@ private fun BrowserTopBar(
     onBack: () -> Unit,
     onSearch: () -> Unit,
     onMore: () -> Unit,
+    menuContent: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
@@ -511,8 +521,11 @@ private fun BrowserTopBar(
         IconButton(onClick = onSearch) {
             Icon(Icons.Outlined.Search, contentDescription = "Search", tint = TextSecondary)
         }
-        IconButton(onClick = onMore) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
+        Box {
+            IconButton(onClick = onMore) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
+            }
+            menuContent()
         }
     }
 }
@@ -526,6 +539,7 @@ private fun SelectionTopBar(
     onCut: () -> Unit,
     onDelete: () -> Unit,
     onMore: () -> Unit,
+    menuContent: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -555,8 +569,11 @@ private fun SelectionTopBar(
         IconButton(onClick = onDelete) {
             Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Rose)
         }
-        IconButton(onClick = onMore) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
+        Box {
+            IconButton(onClick = onMore) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
+            }
+            menuContent()
         }
     }
 }
@@ -605,6 +622,8 @@ private fun BrowserOverflowMenu(
     onDismiss: () -> Unit,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
+    onNewTab: () -> Unit,
+    onRefresh: () -> Unit,
     onSort: () -> Unit,
     onSelectAll: () -> Unit,
     onBookmark: () -> Unit,
@@ -626,6 +645,8 @@ private fun BrowserOverflowMenu(
     ) {
         MenuItem(Icons.Outlined.CreateNewFolder, "New folder", onNewFolder)
         MenuItem(Icons.Outlined.NoteAdd, "New file", onNewFile)
+        MenuItem(Icons.Outlined.Add, "New tab", onNewTab)
+        MenuItem(Icons.Outlined.Refresh, "Refresh", onRefresh)
         MenuItem(Icons.Outlined.Sort, "Sort and view…", onSort)
         MenuItem(Icons.Outlined.SelectAll, "Select all", onSelectAll)
         MenuItem(Icons.Outlined.BookmarkAdd, "Bookmark this folder", onBookmark)

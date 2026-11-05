@@ -64,6 +64,7 @@ viewers, checksums and password-based file encryption.
 - **Archive browser** with entry list and password prompt
 - **Storage analyzer** by type, largest folders and largest files
 - **Application manager**: launch, app info, uninstall, back up the base APK
+- **About screen** with version, package, feature list, privacy notes, licence and credits
 - Home dashboard with storage usage, categories, volumes, bookmarks and tools
 
 ### Themes
@@ -219,7 +220,9 @@ Run with:
 CPH2841 (Android 17, package `com.anatej.filemanager.debug`). Runtime checks completed:
 launch, All files access, internal-storage listing, friendly volume title/breadcrumb, the
 storage card actually opening the volume, and switching the whole UI to **Matrix** with its
-1/0 rain and terminal chrome. The remaining device checklist (SAF, root, remote servers,
+1/0 rain and terminal chrome. A final UI pass (duplicate storage removal, collapsed root chrome,
+anchored three-dot menus, dedicated About screen) is built and tested but was not re-installed
+because the phone was taken. The remaining device checklist (SAF, root, remote servers,
 archives, viewers, recycle bin, encryption and dual pane) still needs a pass.
 
 ## License
