@@ -24,7 +24,7 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --console=plain
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: anatej-files-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
