@@ -16,7 +16,7 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Standalone file encryption with AES-256-GCM and PBKDF2-HMAC-SHA256.
  *
- * File layout (`ANATEJ01` magic):
+ * File layout (`ANATEJF1` magic):
  * magic 8 · salt 16 · nonce 12 · iterations 4 (big-endian) · ciphertext
  *
  * The header is authenticated implicitly because the GCM tag covers all bytes

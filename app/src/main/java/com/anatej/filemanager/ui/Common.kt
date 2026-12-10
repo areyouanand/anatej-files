@@ -567,9 +567,16 @@ fun StorageBar(
 }
 
 @Composable
-fun ProgressDialog(title: String, progress: Float?, detail: String) {
+fun ProgressDialog(
+    title: String,
+    progress: Float?,
+    detail: String,
+    current: Int = 0,
+    total: Int = 0,
+    onCancel: (() -> Unit)? = null,
+) {
     AlertDialog(
-        onDismissRequest = {},
+        onDismissRequest = { onCancel?.invoke() },
         containerColor = SurfaceRaised,
         shape = MaterialTheme.shapes.large,
         title = { Text(title, color = TextPrimary) },
@@ -590,9 +597,16 @@ fun ProgressDialog(title: String, progress: Float?, detail: String) {
                     )
                 }
                 Text(detail, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                if (total > 0) {
+                    Text("$current of $total", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            if (onCancel != null) {
+                TextButton(onClick = onCancel) { Text("Cancel", color = Gold) }
+            }
+        },
     )
 }
 

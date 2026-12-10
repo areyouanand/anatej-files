@@ -31,8 +31,8 @@ data class ArchiveListing(
 }
 
 /**
- * Archive support: ZIP (read/write), 7z (read/write), TAR plus gzip/bzip2/xz
- * (read/write via their stream formats) and RAR (read, including passwords).
+ * Archive support: ZIP read/write; 7z, RAR, TAR, gzip, bzip2, and xz reading.
+ * RAR and 7z extraction support passwords.
  * Extraction validates every output path to prevent zip-slip.
  */
 object ArchiveManager {

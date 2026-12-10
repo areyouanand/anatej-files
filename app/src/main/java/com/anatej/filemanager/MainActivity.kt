@@ -7,6 +7,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +73,7 @@ import com.anatej.filemanager.ui.screens.CollectionScreen
 import com.anatej.filemanager.ui.screens.HomeScreen
 import com.anatej.filemanager.ui.screens.ImageViewerScreen
 import com.anatej.filemanager.ui.screens.MediaPlayerScreen
+import com.anatej.filemanager.ui.screens.OperationsScreen
 import com.anatej.filemanager.ui.screens.PdfViewerScreen
 import com.anatej.filemanager.ui.screens.RemoteScreen
 import com.anatej.filemanager.ui.screens.SearchScreen
@@ -153,10 +160,13 @@ class MainActivity : ComponentActivity() {
                 pickOpenFile = {},
             )
 
+            val reducedMotion = remember {
+                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
             AnatejTheme(
                 themeId = vm.themeId,
                 accentId = vm.accentId,
-                ambientMotion = vm.ambientMotion,
+                ambientMotion = if (reducedMotion) "OFF" else vm.ambientMotion,
             ) {
                 CompositionLocalProvider(
                     LocalHostActions provides host,
@@ -197,8 +207,10 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
     LaunchedEffect(vm.message) {
         val message = vm.message
         if (message != null) {
-            hostState.showSnackbar(message)
-            vm.consumeMessage()
+            val action = vm.messageAction
+            val result = hostState.showSnackbar(message = message, actionLabel = action?.label)
+            if (result == SnackbarResult.ActionPerformed) action?.action?.invoke()
+            if (vm.message == message) vm.consumeMessage()
         }
     }
 
@@ -220,12 +232,18 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                 },
                 onOpenTrash = vm::loadTrash,
                 onOpenRemote = vm::loadRemoteProfiles,
+                onOpenOperations = vm::onOperations,
             )
         },
     ) {
         AnatejSurface {
             Box(Modifier.fillMaxSize()) {
-                when (val screen = vm.screen) {
+                AnimatedContent(
+                    targetState = vm.screen,
+                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+                    label = "screen",
+                ) { screen ->
+                when (screen) {
                     Screen.Home -> HomeScreen(vm, openDrawer)
                     Screen.Browser -> BrowserScreen(vm, openDrawer)
                     Screen.Settings -> SettingsScreen(vm)
@@ -236,6 +254,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     Screen.About -> AboutScreen(vm)
                     Screen.Search -> SearchScreen(vm)
                     Screen.Collection -> CollectionScreen(vm)
+                    Screen.Operations -> OperationsScreen(vm)
                     is Screen.TextEditor -> TextEditorScreen(vm, screen.entry)
                     is Screen.ImageViewer -> ImageViewerScreen(
                         vm = vm,
@@ -246,6 +265,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     is Screen.PdfViewer -> PdfViewerScreen(vm, screen.entry)
                     is Screen.MediaPlayer -> MediaPlayerScreen(vm, screen.entry)
                     is Screen.ArchiveViewer -> ArchiveViewerScreen(vm, screen.entry)
+                }
                 }
 
                 SnackbarHost(
@@ -268,8 +288,11 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
     vm.operation?.let { operation ->
         ProgressDialog(
             title = operation.title,
-            progress = null,
+            progress = operation.progress,
             detail = operation.detail,
+            current = operation.current,
+            total = operation.total,
+            onCancel = if (operation.cancellable) vm::cancelOperation else null,
         )
     }
 

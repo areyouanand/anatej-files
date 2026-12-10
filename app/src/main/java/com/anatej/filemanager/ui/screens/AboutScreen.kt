@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
@@ -62,11 +62,11 @@ fun AboutScreen(vm: FileManagerViewModel) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = vm::onSettings) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("About", color = TextPrimary, style = MaterialTheme.typography.headlineSmall)
-                    Text("Anatej Files", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("Version, features and licence", color = TextMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

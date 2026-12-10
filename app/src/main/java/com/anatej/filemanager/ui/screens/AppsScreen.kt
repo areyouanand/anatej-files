@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Launch
+import androidx.compose.material.icons.automirrored.outlined.Launch
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
@@ -85,7 +85,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.onBrowser() }) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
             }
             Column(Modifier.weight(1f)) {
                 Text("Applications", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
@@ -212,7 +212,7 @@ private fun AppRow(vm: FileManagerViewModel, app: AppEntry) {
                 containerColor = SurfaceRaised,
                 shape = MaterialTheme.shapes.medium,
             ) {
-                AppMenuItem(Icons.Outlined.Launch, "Open") { menu = false; vm.launchApp(app) }
+                AppMenuItem(Icons.AutoMirrored.Outlined.Launch, "Open") { menu = false; vm.launchApp(app) }
                 AppMenuItem(Icons.Outlined.Download, "Back up APK") { menu = false; vm.backupApp(app) }
                 AppMenuItem(Icons.Outlined.Info, "App info") { menu = false; vm.appInfo(app) }
                 AppMenuItem(Icons.Outlined.Delete, "Uninstall", danger = true) { menu = false; vm.uninstallApp(app) }

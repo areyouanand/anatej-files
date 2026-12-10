@@ -102,6 +102,45 @@ data class FileEntry(
         get() = if (isDirectory) "Folder" else extension.uppercase(Locale.ROOT).ifBlank { "File" }
 }
 
+/** Where a search is allowed to look. Remote/SAF search remains folder-local. */
+enum class SearchScope(val label: String) {
+    THIS_FOLDER("This folder"),
+    INTERNAL_STORAGE("Internal storage"),
+    ALL_VOLUMES("All volumes"),
+}
+
+/** Optional constraints applied to search results. */
+data class SearchFilters(
+    val kinds: Set<EntryKind> = emptySet(),
+    val modifiedAfter: Long? = null,
+    val minSizeBytes: Long = 0L,
+) {
+    val active: Boolean get() = kinds.isNotEmpty() || modifiedAfter != null || minSizeBytes > 0L
+
+    fun matches(entry: FileEntry): Boolean =
+        (kinds.isEmpty() || entry.kind in kinds) &&
+            (modifiedAfter == null || entry.lastModified >= modifiedAfter) &&
+            (entry.isDirectory || entry.size >= minSizeBytes)
+
+    fun withKind(kind: EntryKind): SearchFilters =
+        copy(kinds = if (kind in kinds) kinds - kind else kinds + kind)
+
+    companion object {
+        val TYPE_OPTIONS = listOf(
+            EntryKind.FOLDER, EntryKind.IMAGE, EntryKind.VIDEO, EntryKind.AUDIO,
+            EntryKind.DOCUMENT, EntryKind.ARCHIVE, EntryKind.APK, EntryKind.TEXT,
+        )
+    }
+}
+
+/** How a transfer resolves a name that already exists at the destination. */
+enum class ConflictPolicy { KEEP_BOTH, REPLACE, SKIP }
+
+enum class RowDensity(val label: String) {
+    COMFORTABLE("Comfortable"),
+    COMPACT("Compact"),
+}
+
 enum class SortMode(val label: String) {
     NAME("Name"),
     SIZE("Size"),
@@ -170,6 +209,15 @@ fun parentPath(path: String): String {
 
 fun childPath(parent: String, name: String): String =
     if (parent == "/") "/$name" else "${parent.trimEnd('/')}/$name"
+
+/**
+ * A single entry name, never a path. Rejects separators, "." and ".." so a
+ * crafted name cannot escape the destination folder on local, root or remote
+ * backends.
+ */
+fun isValidEntryName(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." &&
+        name.none { it == '/' || it == '\\' || it.isISOControl() }
 
 /** Breadcrumb segments from a path, with the root represented as "Storage". */
 fun breadcrumbs(path: String): List<Pair<String, String>> {

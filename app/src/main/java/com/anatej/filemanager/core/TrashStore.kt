@@ -77,8 +77,7 @@ class TrashStore(
                 ops.copyOne(entry, Location.Local(container.absolutePath), entry.name)
             }
             if (result.getOrDefault(false)) {
-                repo.delete(entry)
-                items += TrashItem(
+                val item = TrashItem(
                     id = id,
                     name = entry.name,
                     originalParentKey = parentOf(entry.location)?.key ?: "",
@@ -87,7 +86,19 @@ class TrashStore(
                     deletedAt = System.currentTimeMillis(),
                     path = File(container, entry.name),
                 )
-                moved++
+                // Index the copy before touching the original: an interruption
+                // between these steps can then leave a duplicate, never an
+                // unrecoverable deletion.
+                items += item
+                writeIndex(items)
+                if (repo.delete(entry)) {
+                    moved++
+                } else {
+                    items -= item
+                    writeIndex(items)
+                    container.deleteRecursively()
+                    failures += "${entry.name}: could not remove the original"
+                }
             } else {
                 container.deleteRecursively()
                 failures += "${entry.name}: could not move to recycle bin"

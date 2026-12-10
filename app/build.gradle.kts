@@ -21,8 +21,10 @@ android {
         applicationId = "com.anatej.filemanager"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         resourceConfigurations += listOf("en")
     }
@@ -83,6 +85,15 @@ android {
         }
     }
 
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -103,7 +114,7 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Archives: zip, tar, gzip, bzip2, xz and 7z (read/write) plus rar (read).
+    // Archives: zip write plus zip/tar/gzip/bzip2/xz/7z/rar readers.
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation(libs.junrar)
@@ -120,4 +131,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

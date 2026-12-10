@@ -36,6 +36,13 @@ data class RemoteStat(
     val modified: Long = 0,
 )
 
+/** Persisted SHA-256 fingerprints of SSH host keys, keyed by "host:port". */
+interface HostKeyStore {
+    fun pinnedFingerprint(key: String): String?
+    fun rememberFingerprint(key: String, fingerprint: String)
+    fun forgetFingerprints()
+}
+
 fun normalizeRemotePath(path: String): String {
     val segments = path.trim().split('/').filter { it.isNotBlank() }
     return if (segments.isEmpty()) "/" else "/" + segments.joinToString("/")

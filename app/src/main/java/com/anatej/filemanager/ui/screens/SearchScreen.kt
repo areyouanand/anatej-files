@@ -3,89 +3,116 @@ package com.anatej.filemanager.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
-import com.anatej.filemanager.core.FileEntry
+import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.Location
+import com.anatej.filemanager.core.SearchFilters
+import com.anatej.filemanager.core.SearchMatch
+import com.anatej.filemanager.core.SearchScope
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejTextField
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.LoadingLine
+import com.anatej.filemanager.ui.LocalHostActions
+import com.anatej.filemanager.ui.PrimaryButton
 import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Surface
+import com.anatej.filemanager.ui.theme.SurfaceRaised
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(vm: FileManagerViewModel) {
-    var query by remember { mutableStateOf(vm.searchQuery) }
-    var content by remember { mutableStateOf(vm.searchContent) }
+    var query by rememberSaveable { mutableStateOf(vm.searchQuery) }
+    var content by rememberSaveable { mutableStateOf(vm.searchContent) }
+    var showFilters by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    val root = (vm.primary.location as? Location.Local)?.path ?: "local storage"
+    val host = LocalHostActions.current
+    val root = when (vm.searchScope) {
+        SearchScope.THIS_FOLDER -> (vm.primary.location as? Location.Local)?.path ?: "local storage"
+        SearchScope.INTERNAL_STORAGE -> "Internal storage"
+        SearchScope.ALL_VOLUMES -> "All storage volumes"
+    }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(query, content) {
         if (query.isBlank()) return@LaunchedEffect
         delay(350)
-        if (query != vm.searchQuery || content != vm.searchContent) {
-            vm.search(query, content)
-        }
+        vm.search(query, content)
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.clearSearch(); vm.onBrowser() }) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = TextSecondary)
             }
             AnatejTextField(
                 value = query,
@@ -95,13 +122,11 @@ fun SearchScreen(vm: FileManagerViewModel) {
                 leadingIcon = Icons.Outlined.Search,
                 singleLine = true,
                 imeAction = ImeAction.Search,
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                    onSearch = { vm.search(query, content) },
-                ),
+                keyboardActions = KeyboardActions(onSearch = { vm.search(query, content) }),
                 trailing = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = ""; vm.clearSearch() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = TextMuted)
+                            Icon(Icons.Outlined.Close, "Clear search", tint = TextMuted)
                         }
                     }
                 },
@@ -109,110 +134,183 @@ fun SearchScreen(vm: FileManagerViewModel) {
         }
 
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SearchToggle(
-                label = "Names",
-                selected = !content,
-                onClick = { content = false; vm.updateSearchContent(false); vm.search(query, false) },
-            )
-            Spacer(Modifier.width(8.dp))
-            SearchToggle(
-                label = "Names + text",
-                selected = content,
-                onClick = { content = true; vm.updateSearchContent(true); vm.search(query, true) },
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${vm.searchResults.size} found",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
+            SearchScope.entries.forEach { scope ->
+                SearchToggle(scope.label, scope == vm.searchScope) { vm.updateSearchScope(scope) }
+            }
         }
-        Text(
-            "Searching under $root",
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchToggle("Names", !content) { content = false; vm.updateSearchContent(false) }
+            Spacer(Modifier.width(7.dp))
+            SearchToggle("Names + text", content) { content = true; vm.updateSearchContent(true) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { showFilters = true }) {
+                Icon(Icons.Outlined.FilterList, null, tint = if (vm.searchFilters.active) Gold else TextMuted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Filters", color = if (vm.searchFilters.active) Gold else TextMuted)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Searching $root", color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (query.isNotBlank()) Text(vm.searchResults.size.toString() + " found", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+        }
 
         when {
-            vm.searchRunning -> LoadingLine("Searching…")
-            query.isBlank() -> EmptyState(
-                icon = Icons.Outlined.Search,
-                title = "Search this folder",
-                message = "Match file names, or add a text-content pass for readable documents.",
+            vm.searchRunning -> LoadingLine(vm.searchProgress.ifBlank { "Searching…" })
+            vm.searchError != null -> EmptyState(
+                Icons.Outlined.Search,
+                "Search unavailable",
+                vm.searchError!!,
+                action = if (vm.searchError!!.contains("storage", true)) {
+                    { PrimaryButton("Grant storage access", onClick = { host.requestStorageAccess() }) }
+                } else null,
             )
-            vm.searchResults.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.Search,
-                title = "No matches",
-                message = "Nothing under this folder matches \"$query\".",
+            query.isBlank() -> RecentSearches(vm) { query = it; vm.search(it, content) }
+            vm.searchMatches.isEmpty() -> EmptyState(
+                Icons.Outlined.Search,
+                "No matches",
+                if (vm.searchFilters.active) "No files match the current filters. Try removing a filter." else "Nothing matches \"$query\" in this scope.",
             )
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(vm.searchResults, key = { it.location.key }) { entry ->
-                    SearchResultRow(entry) {
-                        if (entry.isDirectory) vm.openLocation(entry.location)
-                        else vm.openEntry(entry)
+            else -> SearchResults(vm, vm.searchMatches, query)
+        }
+    }
+
+    if (showFilters) {
+        var draft by remember { mutableStateOf(vm.searchFilters) }
+        val dayStart = remember { System.currentTimeMillis() / 86_400_000L * 86_400_000L }
+        AlertDialog(
+            onDismissRequest = { showFilters = false },
+            containerColor = SurfaceRaised,
+            title = { Text("Filter results", color = TextPrimary) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("File type", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SearchFilters.TYPE_OPTIONS.forEach { kind ->
+                            FilterChip(selected = kind in draft.kinds, onClick = { draft = draft.withKind(kind) }, label = { Text(kind.label()) })
+                        }
+                    }
+                    Text("Modified", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Any time" to null, "24 hours" to 1L, "7 days" to 7L, "30 days" to 30L).forEach { (label, days) ->
+                            val cutoff = days?.let { dayStart - (it - 1L) * 86_400_000L }
+                            FilterChip(selected = draft.modifiedAfter == cutoff, onClick = { draft = draft.copy(modifiedAfter = cutoff) }, label = { Text(label) })
+                        }
+                    }
+                    Text("Minimum size", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Any size" to 0L, "10 MB" to 10_000_000L, "100 MB" to 100_000_000L, "1 GB" to 1_000_000_000L).forEach { (label, size) ->
+                            FilterChip(selected = draft.minSizeBytes == size, onClick = { draft = draft.copy(minSizeBytes = size) }, label = { Text(label) })
+                        }
                     }
                 }
+            },
+            confirmButton = { TextButton(onClick = { vm.updateSearchFilters(draft); showFilters = false }) { Text("Apply", color = Gold) } },
+            dismissButton = { TextButton(onClick = { draft = SearchFilters(); vm.updateSearchFilters(draft); showFilters = false }) { Text("Clear", color = TextMuted) } },
+        )
+    }
+}
+
+@Composable
+private fun RecentSearches(vm: FileManagerViewModel, onSearch: (String) -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(all = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Text("Search this folder, internal storage, or every connected volume.", color = TextSecondary, style = MaterialTheme.typography.bodyMedium) }
+        if (vm.recentSearches.isNotEmpty()) {
+            item { Text("RECENT SEARCHES", color = TextMuted, style = MaterialTheme.typography.labelSmall) }
+            items(vm.recentSearches) { recent ->
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onSearch(recent) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Search, null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(recent, color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            item { TextButton(onClick = vm::clearRecentSearches) { Text("Clear recent searches", color = TextMuted) } }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(vm: FileManagerViewModel, matches: List<SearchMatch>, query: String) {
+    val groups = matches.groupBy { it.entry.kind }.toList().sortedBy { it.first.ordinal }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        groups.forEach { (kind, results) ->
+            item(key = "header-" + kind.name) { Text(kind.label().uppercase(), color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)) }
+            items(results, key = { it.entry.location.key }) { match -> SearchResultRow(vm, match, query) }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(vm: FileManagerViewModel, match: SearchMatch, query: String) {
+    val entry = match.entry
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
+            if (entry.isDirectory) vm.openLocation(entry.location) else vm.openEntry(entry)
+        }.padding(horizontal = 8.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FileGlyph(entry, 40.dp)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            HighlightedText(entry.name, query, color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
+            Text(entry.location.key.substringAfter(':').trimStart('/'), color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            match.snippet?.let { Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (!entry.isDirectory) Text(formatBytes(entry.size), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.MoreVert, "Actions for " + entry.name, tint = TextMuted)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = SurfaceRaised) {
+                DropdownMenuItem(text = { Text("Copy", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = Gold) }, onClick = { menu = false; vm.setClipboard(listOf(entry), false) })
+                DropdownMenuItem(text = { Text("Cut", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCut, null, tint = Gold) }, onClick = { menu = false; vm.setClipboard(listOf(entry), true) })
+                if (!entry.isDirectory) DropdownMenuItem(text = { Text("Share", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.Share, null, tint = Gold) }, onClick = { menu = false; vm.share(listOf(entry)) })
+                DropdownMenuItem(text = { Text("Copy path", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = Gold) }, onClick = { menu = false; vm.copyPath(entry) })
+                DropdownMenuItem(text = { Text("Properties", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.Info, null, tint = Gold) }, onClick = { menu = false; vm.inspect(entry) })
             }
         }
     }
 }
 
 @Composable
-private fun SearchToggle(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(if (selected) Gold.copy(alpha = 0.14f) else Surface.copy(alpha = 0.5f))
-            .border(1.dp, if (selected) Gold else OutlineSoft, MaterialTheme.shapes.extraLarge)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(label, color = if (selected) Gold else TextMuted, style = MaterialTheme.typography.labelSmall)
+private fun HighlightedText(text: String, query: String, color: Color, style: androidx.compose.ui.text.TextStyle) {
+    val index = text.indexOf(query, ignoreCase = true)
+    if (index < 0 || query.isBlank()) {
+        Text(text, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
     }
+    Text(
+        buildAnnotatedString {
+            append(text.substring(0, index))
+            withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.Bold)) { append(text.substring(index, index + query.length)) }
+            append(text.substring(index + query.length))
+        },
+        color = color,
+        style = style,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
-private fun SearchResultRow(entry: FileEntry, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FileGlyph(entry, 38.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                entry.name,
-                color = TextPrimary,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                entry.location.key.substringAfter(':').trimStart('/'),
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            if (entry.isDirectory) "FOLDER" else formatBytes(entry.size),
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
-        )
-    }
+private fun SearchToggle(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(MaterialTheme.shapes.extraLarge)
+            .background(if (selected) Gold.copy(alpha = 0.14f) else Surface.copy(alpha = 0.5f))
+            .border(1.dp, if (selected) Gold else OutlineSoft, MaterialTheme.shapes.extraLarge)
+            .clickable(onClick = onClick).height(48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+    ) { Text(label, color = if (selected) Gold else TextMuted, style = MaterialTheme.typography.labelSmall) }
 }
+
+private fun EntryKind.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }

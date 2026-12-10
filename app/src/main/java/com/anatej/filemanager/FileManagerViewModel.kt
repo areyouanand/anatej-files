@@ -1,6 +1,8 @@
 package com.anatej.filemanager
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -17,6 +19,7 @@ import com.anatej.filemanager.core.AnalyzerReport
 import com.anatej.filemanager.core.AppEntry
 import com.anatej.filemanager.core.AppRepository
 import com.anatej.filemanager.core.ArchiveManager
+import com.anatej.filemanager.core.ConflictPolicy
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.FileCrypto
@@ -28,7 +31,11 @@ import com.anatej.filemanager.core.Prefs
 import com.anatej.filemanager.core.RemoteProfile
 import com.anatej.filemanager.core.RemoteType
 import com.anatej.filemanager.core.RootShell
+import com.anatej.filemanager.core.RowDensity
 import com.anatej.filemanager.core.SearchEngine
+import com.anatej.filemanager.core.SearchFilters
+import com.anatej.filemanager.core.SearchMatch
+import com.anatej.filemanager.core.SearchScope
 import com.anatej.filemanager.core.SortSpec
 import com.anatej.filemanager.core.StorageAnalyzer
 import com.anatej.filemanager.core.StorageVolumes
@@ -43,6 +50,7 @@ import com.anatej.filemanager.core.parentPath
 import com.anatej.filemanager.core.remoteChildPath
 import com.anatej.filemanager.core.remoteName
 import com.anatej.filemanager.ui.theme.MOTION_ANIMATED
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -81,8 +89,13 @@ data class CollectionState(
 )
 
 data class OperationState(
+    val id: String = UUID.randomUUID().toString(),
     val title: String,
     val detail: String = "Preparing…",
+    val progress: Float? = null,
+    val current: Int = 0,
+    val total: Int = 0,
+    val cancellable: Boolean = true,
 )
 
 data class Inspected(
@@ -97,6 +110,21 @@ data class ChecksumInfo(
     val hash: String,
 )
 
+enum class OperationStatus { RUNNING, COMPLETED, FAILED, CANCELLED }
+
+data class OperationRecord(
+    val id: String,
+    val title: String,
+    val status: OperationStatus,
+    val detail: String,
+    val failures: List<String> = emptyList(),
+)
+
+data class SnackbarAction(
+    val label: String,
+    val action: () -> Unit,
+)
+
 sealed interface Screen {
     data object Home : Screen
     data object Browser : Screen
@@ -108,6 +136,7 @@ sealed interface Screen {
     data object About : Screen
     data object Search : Screen
     data object Collection : Screen
+    data object Operations : Screen
     data class TextEditor(val entry: FileEntry) : Screen
     data class ImageViewer(val entries: List<FileEntry>, val index: Int) : Screen
     data class PdfViewer(val entry: FileEntry) : Screen
@@ -154,6 +183,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var gridMode by mutableStateOf(prefs.gridMode)
         private set
+    var rowDensity by mutableStateOf(
+        runCatching { RowDensity.valueOf(prefs.rowDensity) }.getOrDefault(RowDensity.COMFORTABLE),
+    )
+        private set
     var confirmDeletePref by mutableStateOf(prefs.confirmDelete)
         private set
     var recycleBinPref by mutableStateOf(prefs.useRecycleBin)
@@ -166,7 +199,13 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var operation by mutableStateOf<OperationState?>(null)
         private set
+    var operationHistory by mutableStateOf<List<OperationRecord>>(emptyList())
+        private set
     var message by mutableStateOf<String?>(null)
+        private set
+    var messageAction by mutableStateOf<SnackbarAction?>(null)
+        private set
+    var homeRecents by mutableStateOf<List<FileEntry>>(emptyList())
         private set
     var pendingIntent by mutableStateOf<Intent?>(null)
         private set
@@ -182,6 +221,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     var cloudFolders by mutableStateOf(prefs.cloudFolders())
         private set
     var remoteProfiles by mutableStateOf(prefs.remoteProfiles())
+        private set
+    var remoteErrors by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     var recentKeys by mutableStateOf(prefs.recentLocations())
         private set
@@ -214,12 +255,26 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var searchResults by mutableStateOf<List<FileEntry>>(emptyList())
         private set
+    var searchMatches by mutableStateOf<List<SearchMatch>>(emptyList())
+        private set
     var searchRunning by mutableStateOf(false)
+        private set
+    var searchScope by mutableStateOf(SearchScope.THIS_FOLDER)
+        private set
+    var searchFilters by mutableStateOf(SearchFilters())
+        private set
+    var searchError by mutableStateOf<String?>(null)
+        private set
+    var searchProgress by mutableStateOf("")
+        private set
+    var recentSearches by mutableStateOf(prefs.recentSearches())
         private set
 
     private var primaryRequest = 0
     private var secondaryRequest = 0
     private var searchJob: Job? = null
+    private var activeOperationJob: Job? = null
+    private val operationRetries = mutableMapOf<String, suspend () -> Unit>()
 
     init {
         refreshVolumes()
@@ -235,7 +290,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         secondary = PaneState(location = start)
         tabs = listOf(BrowserTab(id = 1, location = start))
         loadPane(primaryPane = true, start, addHistory = false)
+        // dualPane is restored from prefs, so updateDualPane() never runs at launch;
+        // load the secondary pane here or it renders an empty list until refreshed.
+        if (dualPane) loadPane(primaryPane = false, start, addHistory = false)
         viewModelScope.launch(Dispatchers.IO) { trashStore.purgeExpired() }
+        loadHomeRecents()
     }
 
     private fun defaultStartLocation(): Location {
@@ -277,6 +336,16 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun onHome() {
         screen = Screen.Home
+        loadHomeRecents()
+    }
+
+    fun loadHomeRecents() {
+        if (homeRecents.isNotEmpty()) return
+        viewModelScope.launch {
+            homeRecents = withContext(Dispatchers.IO) {
+                runCatching { media.recent(8) }.getOrDefault(emptyList())
+            }
+        }
     }
 
     fun onBrowser() {
@@ -292,7 +361,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         screen = Screen.About
     }
 
-    fun openSearch() {
+    fun openSearch(scope: SearchScope = searchScope) {
+        searchScope = scope
         screen = Screen.Search
     }
 
@@ -396,6 +466,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 if (!stillCurrent) return@withContext
                 val entries = result.getOrDefault(emptyList())
                 val error = result.exceptionOrNull()?.message
+                if (location is Location.Remote) {
+                    remoteErrors = if (error == null) remoteErrors - location.profileId
+                    else remoteErrors + (location.profileId to error)
+                }
                 if (primaryPane) {
                     primary = primary.copy(entries = entries, loading = false, error = error)
                 } else {
@@ -537,25 +611,30 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         if (entries.isEmpty()) return
         viewModelScope.launch {
             operation = OperationState("Preparing", "Collecting files…")
-            val uris = withContext(Dispatchers.IO) {
-                entries.mapNotNull { runCatching { shareUriBlocking(it) }.getOrNull() }
+            try {
+                val uris = withContext(Dispatchers.IO) {
+                    entries.mapNotNull { runCatching { shareUriBlocking(it) }.getOrNull() }
+                }
+                if (uris.isEmpty()) {
+                    message = "Could not share these files"
+                    return@launch
+                }
+                val mime = repo.mimeType(entries.first().name)
+                val intent = if (uris.size == 1) {
+                    Intent(Intent.ACTION_SEND)
+                        .setType(mime)
+                        .putExtra(Intent.EXTRA_STREAM, uris.first())
+                } else {
+                    Intent(Intent.ACTION_SEND_MULTIPLE)
+                        .setType(if (entries.all { it.kind == entries.first().kind }) mime else "*/*")
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                pendingIntent = Intent.createChooser(intent, "Share")
+            } catch (e: CancellationException) {
+                message = "Cancelled"
+            } finally {
+                operation = null
             }
-            operation = null
-            if (uris.isEmpty()) {
-                message = "Could not share these files"
-                return@launch
-            }
-            val mime = repo.mimeType(entries.first().name)
-            val intent = if (uris.size == 1) {
-                Intent(Intent.ACTION_SEND)
-                    .setType(mime)
-                    .putExtra(Intent.EXTRA_STREAM, uris.first())
-            } else {
-                Intent(Intent.ACTION_SEND_MULTIPLE)
-                    .setType(if (entries.all { it.kind == entries.first().kind }) mime else "*/*")
-                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            pendingIntent = Intent.createChooser(intent, "Share")
         }
     }
 
@@ -595,12 +674,91 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         pendingIntent = null
     }
 
-    fun showMessage(text: String) {
+    fun showMessage(text: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
         message = text
+        messageAction = actionLabel?.let { SnackbarAction(it, action ?: {}) }
     }
 
     fun consumeMessage() {
         message = null
+        messageAction = null
+    }
+
+    fun onOperations() {
+        screen = Screen.Operations
+    }
+
+    fun cancelOperation() {
+        activeOperationJob?.cancel()
+    }
+
+    fun clearOperationHistory() {
+        if (activeOperationJob?.isActive == true) return
+        operationHistory = emptyList()
+        operationRetries.clear()
+    }
+
+    fun canRetryOperation(id: String): Boolean = operationRetries.containsKey(id)
+
+    fun retryOperation(id: String) {
+        val retry = operationRetries[id] ?: return
+        startOperation(
+            OperationState(id = id, title = operationHistory.firstOrNull { it.id == id }?.title ?: "Retrying"),
+            retry = retry,
+        ) { retry() }
+    }
+
+    /**
+     * Every long operation is tracked and cancellable. Clearing the active state
+     * in finally guarantees the dialog cannot get stuck after cancellation.
+     */
+    private fun runOperation(
+        state: OperationState,
+        retry: (suspend () -> Unit)? = null,
+        block: suspend () -> Unit,
+    ) = startOperation(state, retry, block)
+
+    private fun startOperation(
+        state: OperationState,
+        retry: (suspend () -> Unit)? = null,
+        block: suspend () -> Unit,
+    ) {
+        if (activeOperationJob?.isActive == true) {
+            showMessage("Another operation is already running")
+            return
+        }
+        operation = state
+        operationHistory = listOf(OperationRecord(state.id, state.title, OperationStatus.RUNNING, state.detail)) +
+            operationHistory.filterNot { it.id == state.id }
+        if (retry != null) operationRetries[state.id] = retry
+        activeOperationJob = viewModelScope.launch {
+            var failures = emptyList<String>()
+            try {
+                block()
+                recordOperation(state.id, OperationStatus.COMPLETED, operation?.detail ?: "Completed", failures)
+            } catch (e: CancellationException) {
+                recordOperation(state.id, OperationStatus.CANCELLED, "Cancelled")
+                message = "Cancelled"
+            } catch (e: Exception) {
+                failures = listOf(e.message ?: "Operation failed")
+                recordOperation(state.id, OperationStatus.FAILED, e.message ?: "Operation failed", failures)
+                message = e.message ?: "Operation failed"
+            } finally {
+                operation = null
+                activeOperationJob = null
+            }
+        }
+    }
+
+    private fun recordOperation(
+        id: String,
+        status: OperationStatus,
+        detail: String,
+        failures: List<String> = emptyList(),
+    ) {
+        operationHistory = operationHistory.map {
+            if (it.id == id) it.copy(status = status, detail = detail, failures = failures) else it
+        }
     }
 
     // -------------------------------------------------------------- clipboard
@@ -608,36 +766,85 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun copySelection(secondaryPane: Boolean = false) {
         val pane = if (secondaryPane) secondary else primary
         if (pane.selection.isEmpty()) return
-        clipboard = ClipboardState(pane.selectedEntries, move = false)
-        message = "Copied ${pane.selectedEntries.size} item(s)"
+        setClipboard(pane.selectedEntries, move = false)
         clearSelection(secondaryPane)
     }
 
     fun cutSelection(secondaryPane: Boolean = false) {
         val pane = if (secondaryPane) secondary else primary
         if (pane.selection.isEmpty()) return
-        clipboard = ClipboardState(pane.selectedEntries, move = true)
-        message = "Ready to move ${pane.selectedEntries.size} item(s)"
+        setClipboard(pane.selectedEntries, move = true)
         clearSelection(secondaryPane)
     }
 
-    fun paste(secondaryPane: Boolean = false) {
-        val clip = clipboard ?: return
-        val destination = (if (secondaryPane) secondary else primary).location ?: return
-        operation = OperationState(if (clip.move) "Moving" else "Copying", "Starting…")
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                if (clip.move) ops.move(clip.entries, destination) else ops.copy(clip.entries, destination)
-            }
-            operation = null
-            clipboard = null
-            refreshPane(secondaryPane)
-            message = when {
-                result.cancelled -> "Cancelled"
-                result.failed.isEmpty() -> "${result.succeeded} item(s) ${if (clip.move) "moved" else "copied"}"
-                else -> "${result.succeeded} done, ${result.failed.size} failed: ${result.failed.first()}"
+    fun setClipboard(entries: List<FileEntry>, move: Boolean) {
+        if (entries.isEmpty()) return
+        clipboard = ClipboardState(entries, move)
+        showMessage(entries.size.toString() + " item(s) ready to " + if (move) "move" else "copy")
+    }
+
+    fun copyPath(entry: FileEntry) {
+        val path = when (val location = entry.location) {
+            is Location.Local -> location.path
+            is Location.Root -> location.path
+            is Location.Saf -> location.relativePath.ifBlank { location.name }
+            is Location.Remote -> location.path
+        }
+        app.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("File path", path))
+        showMessage("Path copied")
+    }
+
+    fun conflictingNames(entries: List<FileEntry>, destination: Location): List<String> =
+        entries.map { it.name }.filter { name ->
+            when (val location = destination) {
+                is Location.Local -> File(childPath(location.path, name)).exists()
+                is Location.Root -> RootShell.run("test -e " + quote(location.path) + "/" + quote(name)).ok
+                is Location.Saf -> repo.resolveSaf(location)?.findFile(name) != null
+                is Location.Remote -> repo.listUnfiltered(destination).any { it.name == name }
             }
         }
+
+    private fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    fun paste(
+        secondaryPane: Boolean = false,
+        conflictPolicy: ConflictPolicy = ConflictPolicy.KEEP_BOTH,
+    ) {
+        val clip = clipboard ?: return
+        val destination = (if (secondaryPane) secondary else primary).location ?: return
+        val id = UUID.randomUUID().toString()
+        val retry: suspend () -> Unit = { executePaste(id, clip, destination, secondaryPane, conflictPolicy) }
+        startOperation(
+            OperationState(id = id, title = if (clip.move) "Moving" else "Copying", detail = "Starting…"),
+            retry = retry,
+        ) { retry() }
+    }
+
+    private suspend fun executePaste(
+        id: String,
+        clip: ClipboardState,
+        destination: Location,
+        secondaryPane: Boolean,
+        conflictPolicy: ConflictPolicy,
+    ) {
+        val result = withContext(Dispatchers.IO) {
+            val progress: (com.anatej.filemanager.core.OperationProgress) -> Unit = { value ->
+                operation = operation?.copy(
+                    detail = value.name.ifBlank { "Finishing…" },
+                    progress = value.fraction,
+                    current = value.current,
+                    total = value.total,
+                )
+            }
+            if (clip.move) ops.move(clip.entries, destination, progress, { _, _ -> conflictPolicy })
+            else ops.copy(clip.entries, destination, progress, { _, _ -> conflictPolicy })
+        }
+        if (result.failed.isEmpty() && !result.cancelled) clipboard = null
+        refreshPane(secondaryPane)
+        if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+        val summary = result.succeeded.toString() + " item(s) " + if (clip.move) "moved" else "copied"
+        showMessage(if (result.skipped > 0) summary + ", " + result.skipped + " skipped" else summary)
     }
 
     fun clearClipboard() {
@@ -664,38 +871,55 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun rename(entry: FileEntry, newName: String) {
+    fun rename(entry: FileEntry, newName: String, secondaryPane: Boolean = false) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { repo.rename(entry, newName) }
             message = if (ok) "Renamed" else "Could not rename"
-            refreshPane(entry.location.key in secondary.entries.map { it.location.key })
+            refreshPane(secondaryPane)
         }
     }
 
     fun delete(entries: List<FileEntry>, permanently: Boolean = false, secondaryPane: Boolean = false) {
         if (entries.isEmpty()) return
-        operation = OperationState(if (permanently) "Deleting" else "Moving to recycle bin", "Starting…")
-        viewModelScope.launch {
-            val result: DeleteResult = withContext(Dispatchers.IO) {
-                if (permanently || !prefs.useRecycleBin) {
-                    var count = 0
-                    val failures = mutableListOf<String>()
-                    entries.forEach { entry ->
-                        if (repo.delete(entry)) count++
-                        else failures += entry.name
-                    }
-                    DeleteResult(count, failures)
-                } else {
-                    val trashResult = trashStore.moveToTrash(entries)
-                    DeleteResult(trashResult.succeeded, trashResult.failed)
+        val toTrash = !permanently && prefs.useRecycleBin
+        val id = UUID.randomUUID().toString()
+        val retry: suspend () -> Unit = { executeDelete(id, entries, toTrash, secondaryPane) }
+        startOperation(
+            OperationState(id = id, title = if (toTrash) "Moving to recycle bin" else "Deleting", detail = "Starting…"),
+            retry = retry,
+        ) { retry() }
+    }
+
+    private suspend fun executeDelete(
+        id: String,
+        entries: List<FileEntry>,
+        toTrash: Boolean,
+        secondaryPane: Boolean,
+    ) {
+        val result: DeleteResult = withContext(Dispatchers.IO) {
+            if (!toTrash) {
+                var count = 0
+                val failures = mutableListOf<String>()
+                entries.forEach { entry -> if (repo.delete(entry)) count++ else failures += entry.name }
+                DeleteResult(count, failures)
+            } else {
+                val trashResult = trashStore.moveToTrash(entries)
+                DeleteResult(trashResult.succeeded, trashResult.failed)
+            }
+        }
+        refreshPane(secondaryPane)
+        if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+        if (toTrash && result.succeeded > 0) {
+            val trashed = trashStore.list().filter { item -> entries.any { it.name == item.name } }
+            showMessage(result.succeeded.toString() + " item(s) moved to recycle bin", "Undo") {
+                viewModelScope.launch {
+                    trashed.forEach { trashStore.restore(it) }
+                    refreshPane(secondaryPane)
+                    showMessage("Delete undone")
                 }
             }
-            operation = null
-            refreshPane(secondaryPane)
-            message = when {
-                result.failed.isEmpty() -> "${result.succeeded} item(s) deleted"
-                else -> "${result.succeeded} deleted, ${result.failed.size} failed"
-            }
+        } else {
+            showMessage(result.succeeded.toString() + " item(s) deleted")
         }
     }
 
@@ -703,8 +927,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun batchRename(entries: List<FileEntry>, pattern: String) {
         if (entries.isEmpty()) return
-        operation = OperationState("Renaming", "Starting…")
-        viewModelScope.launch {
+        runOperation(OperationState("Renaming", "Starting…")) {
             val result = withContext(Dispatchers.IO) {
                 var count = 0
                 val failures = mutableListOf<String>()
@@ -724,20 +947,18 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 DeleteResult(count, failures)
             }
-            operation = null
             refreshPane()
             message = if (result.failed.isEmpty()) "${result.succeeded} renamed" else
                 "${result.succeeded} renamed, ${result.failed.size} failed"
         }
     }
 
-    fun compress(entries: List<FileEntry>) {
-        val destination = primary.location as? Location.Local ?: run {
+    fun compress(entries: List<FileEntry>, secondaryPane: Boolean = false) {
+        val destination = (if (secondaryPane) secondary else primary).location as? Location.Local ?: run {
             message = "Choose a local folder to create the archive"
             return
         }
-        operation = OperationState("Compressing", "Reading files…")
-        viewModelScope.launch {
+        runOperation(OperationState("Compressing", "Reading files…")) {
             val result = withContext(Dispatchers.IO) {
                 val tempFiles = mutableListOf<File>()
                 runCatching {
@@ -763,14 +984,15 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     val targetName = ops.uniqueName(destination, "$base.zip")
                     val target = File(childPath(destination.path, targetName))
-                    val created = ArchiveManager.createZip(sources, target).getOrThrow()
+                    val created = ArchiveManager.createZip(sources, target) { name ->
+                        operation = operation?.copy(detail = name.ifBlank { "Compressing…" })
+                    }.getOrThrow()
                     created
                 }.also {
                     tempFiles.forEach { dir -> dir.deleteRecursively() }
                 }
             }
-            operation = null
-            refreshPane()
+            refreshPane(secondaryPane)
             message = result.fold(
                 onSuccess = { "Archive created" },
                 onFailure = { "Could not create archive: ${it.message}" },
@@ -778,13 +1000,12 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun extract(entry: FileEntry, password: String? = null) {
-        val destination = primary.location as? Location.Local ?: run {
+    fun extract(entry: FileEntry, password: String? = null, secondaryPane: Boolean = false) {
+        val destination = (if (secondaryPane) secondary else primary).location as? Location.Local ?: run {
             message = "Choose a local folder to extract into"
             return
         }
-        operation = OperationState("Extracting", entry.name)
-        viewModelScope.launch {
+        runOperation(OperationState("Extracting", entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val source = entry.location as? Location.Local
@@ -803,14 +1024,15 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                             ArchiveManager.suggestedExtractName(archive),
                         )
                         val target = File(childPath(destination.path, folderName))
-                        ArchiveManager.extract(archive, target, password).getOrThrow()
+                        ArchiveManager.extract(archive, target, password) { name ->
+                            operation = operation?.copy(detail = name.ifBlank { "Extracting…" })
+                        }.getOrThrow()
                     } finally {
                         if (source == null) archive.delete()
                     }
                 }
             }
-            operation = null
-            refreshPane()
+            refreshPane(secondaryPane)
             message = result.fold(
                 onSuccess = { count -> "$count file(s) extracted" },
                 onFailure = { "Extraction failed: ${it.message}" },
@@ -903,8 +1125,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
 
     fun computeChecksum(entry: FileEntry) {
-        operation = OperationState("Checksum", "Hashing ${entry.name}…")
-        viewModelScope.launch {
+        runOperation(OperationState("Checksum", "Hashing ${entry.name}…")) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (file, temporary) = materialize(entry) ?: error("Could not read file")
@@ -915,7 +1136,6 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
             }
-            operation = null
             result.onSuccess { checksumInfo = ChecksumInfo(entry, it) }
                 .onFailure { message = "Checksum failed: ${it.message}" }
         }
@@ -935,8 +1155,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Cannot write beside this entry"
             return
         }
-        operation = OperationState("Encrypting", entry.name)
-        viewModelScope.launch {
+        runOperation(OperationState("Encrypting", entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (source, temporary) = materialize(entry) ?: error("Could not read file")
@@ -954,7 +1173,6 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
             }
-            operation = null
             refreshPane()
             message = result.fold(
                 onSuccess = { "Encrypted as $it" },
@@ -969,8 +1187,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Cannot write beside this entry"
             return
         }
-        operation = OperationState("Decrypting", entry.name)
-        viewModelScope.launch {
+        runOperation(OperationState("Decrypting", entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (source, temporary) = materialize(entry) ?: error("Could not read file")
@@ -993,7 +1210,6 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
             }
-            operation = null
             refreshPane()
             message = result.fold(
                 onSuccess = { "Decrypted as $it" },
@@ -1078,16 +1294,25 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         prefs.removeRemoteProfile(id)
         repo.disconnectRemote(id)
         remoteProfiles = prefs.remoteProfiles()
+        remoteErrors = remoteErrors - id
         message = "Connection removed"
     }
 
     fun openRemoteProfile(profile: RemoteProfile) {
+        remoteErrors = remoteErrors - profile.id
         openLocation(Location.Remote(profile.id, normalizeRemotePath(profile.basePath)))
     }
+
+    fun retryRemote(profile: RemoteProfile) = openRemoteProfile(profile)
 
     fun disconnectRemote(id: String) {
         repo.disconnectRemote(id)
         message = "Disconnected"
+    }
+
+    fun forgetSftpHostKeys() {
+        repo.forgetHostKeys()
+        message = "SFTP host keys forgotten; they will be pinned again on next connect"
     }
 
     fun newRemoteId(): String = UUID.randomUUID().toString()
@@ -1137,6 +1362,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun updateGridMode(value: Boolean) {
         gridMode = value
         prefs.gridMode = value
+    }
+
+    fun updateRowDensity(value: RowDensity) {
+        rowDensity = value
+        prefs.rowDensity = value.name
     }
 
     fun updateDualPane(value: Boolean) {
@@ -1241,10 +1471,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun backupApp(app: AppEntry) {
         val destination = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             .let { File(it, "Anatej Backups") }
-        operation = OperationState("Backing up", app.label)
-        viewModelScope.launch {
+        runOperation(OperationState("Backing up", app.label)) {
             val result = withContext(Dispatchers.IO) { appRepo.backup(app, destination) }
-            operation = null
             message = result.fold(
                 onSuccess = { "Saved ${it.name}" },
                 onFailure = { "Backup failed: ${it.message}" },
@@ -1281,10 +1509,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun restoreTrash(item: TrashItem) {
-        operation = OperationState("Restoring", item.name)
-        viewModelScope.launch {
+        runOperation(OperationState("Restoring", item.name)) {
             val ok = withContext(Dispatchers.IO) { trashStore.restore(item) }
-            operation = null
             trashItems = trashStore.list().sortedByDescending { it.deletedAt }
             message = if (ok) "Restored ${item.name}" else "Could not restore ${item.name}"
         }
@@ -1310,42 +1536,88 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun updateSearchContent(value: Boolean) {
         searchContent = value
+        if (searchQuery.isNotBlank()) search(searchQuery, value)
+    }
+
+    fun updateSearchScope(value: SearchScope) {
+        searchScope = value
+        if (searchQuery.isNotBlank()) search(searchQuery)
+    }
+
+    fun updateSearchFilters(value: SearchFilters) {
+        searchFilters = value
+        if (searchQuery.isNotBlank()) search(searchQuery)
+    }
+
+    fun clearSearchFilters() = updateSearchFilters(SearchFilters())
+
+    fun refreshRecentSearches() {
+        recentSearches = prefs.recentSearches()
+    }
+
+    fun clearRecentSearches() {
+        prefs.clearRecentSearches()
+        recentSearches = emptyList()
     }
 
     fun search(query: String, content: Boolean = searchContent) {
         searchQuery = query
         searchContent = content
         searchJob?.cancel()
+        searchError = null
+        searchProgress = ""
         if (query.isBlank()) {
+            searchMatches = emptyList()
             searchResults = emptyList()
             searchRunning = false
             return
         }
-        val location = primary.location
-        val root = (location as? Location.Local)?.let { File(it.path) }
-        if (root == null) {
+        val roots: List<File> = when (searchScope) {
+            SearchScope.THIS_FOLDER -> listOfNotNull(
+                (primary.location as? Location.Local)?.let { File(it.path) },
+            )
+            SearchScope.INTERNAL_STORAGE -> listOf(Environment.getExternalStorageDirectory())
+            SearchScope.ALL_VOLUMES -> volumes.map { File(it.location.path) }.distinctBy { it.absolutePath }
+        }
+        if (roots.isEmpty()) {
+            searchMatches = emptyList()
             searchResults = emptyList()
-            message = "Search currently runs on local folders"
+            searchRunning = false
+            searchError = "Choose a local folder or grant storage access to search"
             return
         }
         searchRunning = true
         screen = Screen.Search
         searchJob = viewModelScope.launch {
-            val results = withContext(Dispatchers.IO) {
+            val matches = withContext(Dispatchers.IO) {
                 runCatching {
-                    SearchEngine.search(root, query, searchContent)
-                }.getOrDefault(emptyList())
+                    roots.flatMap { root ->
+                        SearchEngine.search(root, query, content, searchFilters) { path ->
+                            searchProgress = path
+                        }
+                    }.distinctBy { it.entry.location.key }.take(500)
+                }.getOrElse {
+                    searchError = it.message ?: "Search failed"
+                    emptyList()
+                }
             }
-            searchResults = results
+            searchMatches = matches
+            searchResults = matches.map { it.entry }
             searchRunning = false
+            searchProgress = ""
+            prefs.addRecentSearch(query.trim())
+            recentSearches = prefs.recentSearches()
         }
     }
 
     fun clearSearch() {
         searchJob?.cancel()
         searchQuery = ""
+        searchMatches = emptyList()
         searchResults = emptyList()
         searchRunning = false
+        searchError = null
+        searchProgress = ""
     }
 
     // ----------------------------------------------------------------- helpers

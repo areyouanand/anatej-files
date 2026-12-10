@@ -12,7 +12,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
@@ -47,7 +47,7 @@ fun fileIcon(entry: FileEntry): ImageVector = when (entry.kind) {
     EntryKind.ARCHIVE -> Icons.Outlined.Archive
     EntryKind.APK -> Icons.Outlined.Android
     EntryKind.TEXT -> Icons.Outlined.Code
-    EntryKind.OTHER -> Icons.Outlined.InsertDriveFile
+    EntryKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
 @Composable

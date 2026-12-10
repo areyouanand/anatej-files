@@ -34,13 +34,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Save
@@ -113,7 +113,7 @@ private fun ViewerTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = TextPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -241,7 +241,7 @@ fun ImageViewerScreen(vm: FileManagerViewModel, entry: FileEntry, entries: List<
                     Icon(Icons.Outlined.Share, contentDescription = "Share", tint = TextSecondary)
                 }
                 IconButton(onClick = { vm.openWith(current) }) {
-                    Icon(Icons.Outlined.OpenInNew, contentDescription = "Open with", tint = TextSecondary)
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open with", tint = TextSecondary)
                 }
             }
         }
@@ -376,7 +376,7 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share", tint = TextMuted)
             }
             IconButton(onClick = { vm.openWith(entry) }) {
-                Icon(Icons.Outlined.OpenInNew, contentDescription = "Open with", tint = TextMuted)
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open with", tint = TextMuted)
             }
         }
         when {
@@ -653,7 +653,7 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    if (item.isDirectory) Icons.Outlined.Folder else Icons.Outlined.InsertDriveFile,
+                                    if (item.isDirectory) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile,
                                     contentDescription = null,
                                     tint = if (item.isDirectory) Gold else TextMuted,
                                     modifier = Modifier.size(18.dp),

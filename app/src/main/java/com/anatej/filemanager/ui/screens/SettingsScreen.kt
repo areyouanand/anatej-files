@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Cloud
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
@@ -38,6 +42,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,8 +55,10 @@ import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.ui.AnatejCard
+import com.anatej.filemanager.ui.AnatejTextField
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.SectionLabel
+import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.theme.AccentCatalog
 import com.anatej.filemanager.ui.theme.AccentPickerRow
 import com.anatej.filemanager.ui.theme.Gold
@@ -67,6 +77,7 @@ import com.anatej.filemanager.ui.theme.LocalAnatejSpec
 fun SettingsScreen(vm: FileManagerViewModel) {
     val host = LocalHostActions.current
     val spec = LocalAnatejSpec.current
+    var settingsQuery by remember { mutableStateOf("") }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -78,15 +89,28 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.onBrowser() }) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("Settings", color = TextPrimary, style = MaterialTheme.typography.headlineSmall)
-                    Text("${spec.name} · ${spec.tagline}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("Appearance, behaviour and access", color = TextMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
 
+        item {
+            AnatejTextField(
+                value = settingsQuery,
+                onValueChange = { settingsQuery = it },
+                placeholder = "Search settings",
+                leadingIcon = Icons.Outlined.Search,
+                singleLine = true,
+            )
+        }
+
+        if (settingsQuery.isNotBlank()) {
+            item { SettingsSearchResults(vm, host, settingsQuery) }
+        } else {
         item {
             SectionLabel("Appearance")
             Spacer(Modifier.height(10.dp))
@@ -153,6 +177,19 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 SettingSwitch("Show hidden files", "Display dotfiles and dot-folders", vm.showHidden, onChange = vm::updateShowHidden)
                 SettingSwitch("Thumbnails", "Load previews for images, videos and PDFs", vm.thumbnailsPref, onChange = vm::setThumbnails)
                 SettingSwitch("Grid view", "Two-column tiles instead of theme rows", vm.gridMode, onChange = vm::updateGridMode)
+                SettingAction(
+                    icon = Icons.Outlined.Palette,
+                    title = "Row density",
+                    subtitle = "Choose comfortable spacing or a compact list",
+                    trailing = vm.rowDensity.label,
+                    onClick = {
+                        vm.updateRowDensity(
+                            if (vm.rowDensity == com.anatej.filemanager.core.RowDensity.COMFORTABLE)
+                                com.anatej.filemanager.core.RowDensity.COMPACT
+                            else com.anatej.filemanager.core.RowDensity.COMFORTABLE,
+                        )
+                    },
+                )
                 SettingSwitch("Dual pane", "Two independent file panes", vm.dualPane, onChange = vm::updateDualPane)
                 SettingSwitch("Confirm delete", "Ask before removing items", vm.confirmDeletePref, onChange = vm::setConfirmDelete)
                 SettingSwitch("Recycle bin", "Keep deleted items restorable for 30 days", vm.recycleBinPref, onChange = vm::setRecycleBin)
@@ -228,6 +265,18 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         }
 
         item {
+            AnatejCard(contentPadding = PaddingValues(4.dp)) {
+                SettingAction(
+                    icon = Icons.Outlined.Security,
+                    title = "SFTP host keys",
+                    subtitle = "Forget pinned keys after a server's key changes",
+                    trailing = "RESET",
+                    onClick = vm::forgetSftpHostKeys,
+                )
+            }
+        }
+
+        item {
             SectionLabel("About")
             Spacer(Modifier.height(8.dp))
             AnatejCard(contentPadding = PaddingValues(4.dp)) {
@@ -239,6 +288,42 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     onClick = vm::onAbout,
                 )
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchResults(vm: FileManagerViewModel, host: com.anatej.filemanager.ui.HostActions, query: String) {
+    val items: List<Triple<String, String, @Composable () -> Unit>> = listOf(
+        Triple("Show hidden files", "hidden dotfiles folders", { SettingSwitch("Show hidden files", "Display dotfiles and dot-folders", vm.showHidden, onChange = vm::updateShowHidden) }),
+        Triple("Thumbnails", "preview images video pdf", { SettingSwitch("Thumbnails", "Load previews for images, videos and PDFs", vm.thumbnailsPref, onChange = vm::setThumbnails) }),
+        Triple("Grid view", "list tiles layout", { SettingSwitch("Grid view", "Use tiles instead of themed rows", vm.gridMode, onChange = vm::updateGridMode) }),
+        Triple("Row density", "compact comfortable spacing list", { SettingAction(Icons.Outlined.Palette, "Row density", "Choose comfortable spacing or a compact list", vm.rowDensity.label, onClick = { vm.updateRowDensity(if (vm.rowDensity == com.anatej.filemanager.core.RowDensity.COMPACT) com.anatej.filemanager.core.RowDensity.COMFORTABLE else com.anatej.filemanager.core.RowDensity.COMPACT) }) }),
+        Triple("Dual pane", "two panels split", { SettingSwitch("Dual pane", "Two independent file panes", vm.dualPane, onChange = vm::updateDualPane) }),
+        Triple("Confirm delete", "confirmation removal", { SettingSwitch("Confirm delete", "Ask before removing items", vm.confirmDeletePref, onChange = vm::setConfirmDelete) }),
+        Triple("Recycle bin", "trash restore deleted", { SettingSwitch("Recycle bin", "Keep deleted items restorable for 30 days", vm.recycleBinPref, onChange = vm::setRecycleBin) }),
+        Triple("All files access", "permission storage sd", { SettingAction(Icons.Outlined.Security, "All files access", if (vm.storageGranted) "Granted" else "Required for shared storage", "OPEN", { host.requestStorageAccess() }) }),
+        Triple("Add cloud or SD folder", "saf drive onedrive dropbox", { SettingAction(Icons.Outlined.Cloud, "Add cloud or SD folder", "Open Android's document picker", "ADD", { host.pickCloudFolder() }) }),
+        Triple("Storage analyzer", "space usage folders", { SettingAction(Icons.Outlined.Storage, "Storage analyzer", "Inspect what is using space", "OPEN", onClick = { vm.analyze(com.anatej.filemanager.core.Location.Local(android.os.Environment.getExternalStorageDirectory().absolutePath)) }) }),
+        Triple("Recycle bin storage", "trash restore erase", { SettingAction(Icons.Outlined.Delete, "Recycle bin", "Restore or permanently erase files", "OPEN", vm::loadTrash) }),
+        Triple("Root access", "su system advanced", { SettingSwitch("Root access", "Browse protected system folders through su", vm.rootEnabled && vm.rootAvailable, enabled = vm.rootAvailable, onChange = vm::updateRootEnabled) }),
+        Triple("SFTP host keys", "security fingerprint reset", { SettingAction(Icons.Outlined.Security, "SFTP host keys", "Forget pinned keys after a server key changes", "RESET", vm::forgetSftpHostKeys) }),
+        Triple("About", "version license credits", { SettingAction(Icons.Outlined.Info, "About Anatej Files", "Version, licence and credits", "OPEN", vm::onAbout) }),
+    )
+    val matches = items.filter { (title, keywords, _) -> title.contains(query, true) || keywords.contains(query, true) }
+    if (matches.isEmpty()) {
+        EmptyState(Icons.Outlined.Search, "No matching settings", "Try a different word.")
+        return
+    }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        matches.forEach { (_, _, content) -> content() }
+        if ("theme appearance accent motion".contains(query, true)) {
+            Text("Appearance", color = TextPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp))
+            ThemeCatalog.specs.forEach { theme ->
+                ThemePickerCard(theme, vm.themeId == theme.id, onClick = { vm.setTheme(theme.id) })
+            }
+            MotionPills(vm.ambientMotion, vm::setMotion)
         }
     }
 }
@@ -256,6 +341,7 @@ private fun SettingSwitch(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(enabled = enabled) { onChange(!checked) }
+            .heightIn(min = 56.dp)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -295,6 +381,7 @@ private fun SettingAction(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

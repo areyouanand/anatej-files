@@ -10,7 +10,7 @@ import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.OpenMode
 import net.schmizz.sshj.sftp.RemoteResourceInfo
 import net.schmizz.sshj.sftp.SFTPClient
-import net.schmizz.sshj.transport.verification.PromiscuousVerifier
+import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -29,7 +29,10 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
+import java.security.PublicKey
 import java.net.URI
+import java.util.Base64
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -160,7 +163,39 @@ class FtpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
 
 // --------------------------------------------------------------------- SFTP
 
-class SftpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
+/**
+ * Trust-on-first-use with pinning: the first host key is remembered, and every
+ * later connection must present the identical key. A changed key is rejected
+ * instead of silently accepting a possible man-in-the-middle.
+ */
+class PinningHostKeyVerifier(
+    private val hostKey: String,
+    private val store: HostKeyStore,
+) : HostKeyVerifier {
+    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = emptyList()
+
+    override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
+        val fingerprint = fingerprint(key)
+        val pinned = store.pinnedFingerprint(hostKey)
+        if (pinned == null) {
+            store.rememberFingerprint(hostKey, fingerprint)
+            return true
+        }
+        return pinned.equals(fingerprint, ignoreCase = true)
+    }
+
+    companion object {
+        fun fingerprint(key: PublicKey): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(key.encoded)
+            return "SHA256:" + Base64.getEncoder().encodeToString(digest)
+        }
+    }
+}
+
+class SftpRemoteClient(
+    private val profile: RemoteProfile,
+    private val hostKeys: HostKeyStore,
+) : RemoteClient {
 
     private var ssh: SSHClient? = null
     private var sftp: SFTPClient? = null
@@ -169,7 +204,9 @@ class SftpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
         val existing = ssh
         if (existing?.isConnected == true && sftp != null) return
         val session = SSHClient()
-        session.addHostKeyVerifier(PromiscuousVerifier())
+        session.addHostKeyVerifier(
+            PinningHostKeyVerifier("${profile.host}:${profile.port}", hostKeys),
+        )
         session.connect(profile.host, profile.port)
         session.authPassword(profile.username, profile.password)
         ssh = session
@@ -379,7 +416,7 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
     private val baseUrl: String by lazy {
         var host = profile.host.trim().trimEnd('/')
         if (!host.startsWith("http://") && !host.startsWith("https://")) {
-            host = "http://$host"
+            host = "https://$host"
         }
         val uri = runCatching { URI(host) }.getOrNull()
         if (uri != null && uri.port < 0 && profile.port > 0) {
@@ -390,6 +427,11 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
 
     override fun connect() {
         requireProfile(profile)
+        // Cleartext is disabled at the manifest level; fail with a clear message
+        // instead of an opaque network exception if an old profile uses http://.
+        require(!baseUrl.startsWith("http://")) {
+            "WebDAV requires HTTPS; update the server URL to https://"
+        }
     }
 
     private fun urlFor(path: String): String {
@@ -526,7 +568,17 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
     }
 
     private fun parseMultiStatus(xml: String): List<DavEntry> {
-        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        // A WebDAV server is untrusted input: reject DTDs and external entities so a
+        // hostile PROPFIND response cannot trigger XXE or local-file/network reads.
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            isXIncludeAware = false
+            isExpandEntityReferences = false
+        }
         val document = factory.newDocumentBuilder().parse(xml.byteInputStream())
         val responses = document.getElementsByTagNameNS("DAV:", "response")
         val basePath = runCatching { URI(baseUrl).path }.getOrNull()?.trimEnd('/') ?: ""
@@ -576,7 +628,7 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
 
 // ------------------------------------------------------------------ manager
 
-class RemoteManager {
+class RemoteManager(private val hostKeys: HostKeyStore) {
 
     private data class Slot(val client: RemoteClient, val lock: Any = Any())
 
@@ -588,7 +640,7 @@ class RemoteManager {
                 Slot(
                     when (profile.type) {
                         RemoteType.FTP, RemoteType.FTPS -> FtpRemoteClient(requireProfile(profile))
-                        RemoteType.SFTP -> SftpRemoteClient(requireProfile(profile))
+                        RemoteType.SFTP -> SftpRemoteClient(requireProfile(profile), hostKeys)
                         RemoteType.SMB -> SmbRemoteClient(requireProfile(profile))
                         RemoteType.WEBDAV -> WebDavRemoteClient(requireProfile(profile))
                     },
@@ -625,8 +677,13 @@ class RemoteManager {
 class RemoteRepository(context: android.content.Context) {
 
     private val prefs = Prefs(context)
-    private val manager = RemoteManager()
+    private val manager = RemoteManager(prefs)
     private val cacheDir = File(context.cacheDir, "remote").apply { mkdirs() }
+
+    fun forgetHostKeys() {
+        manager.disconnectAll()
+        prefs.forgetFingerprints()
+    }
 
     fun profiles(): List<RemoteProfile> = prefs.remoteProfiles()
 

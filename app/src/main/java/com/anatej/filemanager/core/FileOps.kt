@@ -5,11 +5,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 data class OperationResult(
     val succeeded: Int,
     val failed: List<String>,
     val cancelled: Boolean = false,
+    val skipped: Int = 0,
 ) {
     val ok: Boolean get() = failed.isEmpty() && !cancelled
 }
@@ -37,39 +39,72 @@ class FileOps(
         entries: List<FileEntry>,
         destination: Location,
         onProgress: (OperationProgress) -> Unit = {},
-    ): OperationResult = transfer(entries, destination, move = false, onProgress)
+        onConflict: suspend (FileEntry, Location) -> ConflictPolicy = { _, _ -> ConflictPolicy.KEEP_BOTH },
+    ): OperationResult = transfer(entries, destination, move = false, onProgress, onConflict)
 
     suspend fun move(
         entries: List<FileEntry>,
         destination: Location,
         onProgress: (OperationProgress) -> Unit = {},
-    ): OperationResult = transfer(entries, destination, move = true, onProgress)
+        onConflict: suspend (FileEntry, Location) -> ConflictPolicy = { _, _ -> ConflictPolicy.KEEP_BOTH },
+    ): OperationResult = transfer(entries, destination, move = true, onProgress, onConflict)
 
     private suspend fun transfer(
         entries: List<FileEntry>,
         destination: Location,
         move: Boolean,
         onProgress: (OperationProgress) -> Unit,
+        onConflict: suspend (FileEntry, Location) -> ConflictPolicy,
     ): OperationResult {
         var completed = 0
+        var skipped = 0
         val failures = mutableListOf<String>()
         val total = entries.size
         for (entry in entries) {
             currentCoroutineContext().ensureActive()
-            onProgress(OperationProgress(completed, total, entry.name))
+            onProgress(OperationProgress(completed + skipped, total, entry.name))
+            var skipEntry = false
             val result = runCatching {
-                val targetName = uniqueName(destination, entry.name)
+                val target = when (val location = destination) {
+                    is Location.Local -> Location.Local(childPath(location.path, entry.name))
+                    is Location.Root -> Location.Root(childPath(location.path, entry.name))
+                    is Location.Saf -> location.copy(relativePath = childPath(location.relativePath, entry.name))
+                    is Location.Remote -> location.copy(path = remoteChildPath(location.path, entry.name))
+                }
+                val exists = repo.exists(target)
+                if (exists && target.key == entry.location.key) {
+                    error("Source and destination are the same")
+                }
+                val policy = if (exists) onConflict(entry, destination) else ConflictPolicy.KEEP_BOTH
+                if (policy == ConflictPolicy.SKIP) {
+                    skipEntry = true
+                    skipped++
+                    onProgress(OperationProgress(completed + skipped, total, entry.name))
+                    return@runCatching
+                }
+                if (policy == ConflictPolicy.REPLACE && exists) {
+                    val existing = repo.listUnfiltered(destination).firstOrNull {
+                        it.name == entry.name && it.location.key != entry.location.key
+                    }
+                    if (existing == null || !repo.delete(existing)) {
+                        error("Could not replace " + entry.name)
+                    }
+                }
+                val targetName = if (exists && policy == ConflictPolicy.KEEP_BOTH) {
+                    uniqueName(destination, entry.name)
+                } else entry.name
                 if (move) moveOne(entry, destination, targetName)
                 else copyOne(entry, destination, targetName)
             }
+            if (skipEntry) continue
             if (result.isSuccess) {
                 completed++
             } else {
                 failures += "${entry.name}: ${result.exceptionOrNull()?.message ?: "failed"}"
             }
         }
-        onProgress(OperationProgress(completed, total, ""))
-        return OperationResult(completed, failures)
+        onProgress(OperationProgress(completed + skipped, total, ""))
+        return OperationResult(completed, failures, skipped = skipped)
     }
 
     suspend fun copyOne(source: FileEntry, destination: Location, targetName: String): Boolean {
@@ -159,11 +194,13 @@ class FileOps(
                 if (repo.rename(source, targetName)) return true
             }
         }
-        val copied = copyOne(source, destination, targetName)
-        if (copied) {
-            repo.delete(source)
+        if (!copyOne(source, destination, targetName)) return false
+        // Never report a successful move when the copy succeeded but the source
+        // is still there; the caller must see the failure and both copies remain.
+        if (!repo.delete(source)) {
+            throw IllegalStateException("Copied but could not remove the original ${source.name}")
         }
-        return copied
+        return true
     }
 
     private fun sameSafParent(source: Location, destination: Location): Boolean {
@@ -188,15 +225,17 @@ class FileOps(
     }
 
     fun uniqueName(destination: Location, desired: String): String {
-        val names = repo.listUnfiltered(destination).map { it.name }.toSet()
-        if (desired !in names) return desired
+        // Compare case-insensitively: SD cards formatted FAT/exFAT cannot hold two
+        // names that differ only by case, and a naive check would overwrite one.
+        val names = repo.listUnfiltered(destination).map { it.name.lowercase(Locale.ROOT) }.toSet()
+        if (desired.lowercase(Locale.ROOT) !in names) return desired
         val dot = desired.lastIndexOf('.')
         val stem = if (dot > 0) desired.substring(0, dot) else desired
         val extension = if (dot > 0) desired.substring(dot) else ""
         var index = 1
         while (true) {
             val candidate = "$stem ($index)$extension"
-            if (candidate !in names) return candidate
+            if (candidate.lowercase(Locale.ROOT) !in names) return candidate
             index++
         }
     }

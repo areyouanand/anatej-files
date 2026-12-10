@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lan
@@ -38,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,6 +74,7 @@ import java.util.UUID
 @Composable
 fun RemoteScreen(vm: FileManagerViewModel) {
     var showForm by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<RemoteProfile?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     Column(
@@ -84,7 +88,7 @@ fun RemoteScreen(vm: FileManagerViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.onBrowser() }) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
             }
             Column(Modifier.weight(1f)) {
                 Text("Remote storage", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
@@ -94,7 +98,7 @@ fun RemoteScreen(vm: FileManagerViewModel) {
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            IconButton(onClick = { showForm = true }) {
+            IconButton(onClick = { editingProfile = null; showForm = true }) {
                 Icon(Icons.Outlined.Add, contentDescription = "Add connection", tint = Gold)
             }
         }
@@ -105,7 +109,7 @@ fun RemoteScreen(vm: FileManagerViewModel) {
                 title = "No remote connections",
                 message = "Add an FTP/SFTP/SMB or WebDAV server to browse it beside local files.",
                 action = {
-                    PrimaryButton("Add connection", { showForm = true }, icon = Icons.Outlined.Add)
+                    PrimaryButton("Add connection", { editingProfile = null; showForm = true }, icon = Icons.Outlined.Add)
                 },
             )
         } else {
@@ -118,6 +122,9 @@ fun RemoteScreen(vm: FileManagerViewModel) {
                     RemoteRow(
                         profile = profile,
                         onOpen = { vm.openRemoteProfile(profile) },
+                        error = vm.remoteErrors[profile.id],
+                        onRetry = { vm.retryRemote(profile) },
+                        onEdit = { editingProfile = profile; showForm = true },
                         onDelete = {
                             vm.removeRemoteProfile(profile.id)
                         },
@@ -126,8 +133,8 @@ fun RemoteScreen(vm: FileManagerViewModel) {
                 }
                 item {
                     Text(
-                        "Passwords are stored in this app's private preferences. Use a " +
-                            "dedicated account where possible.",
+                        "Passwords are encrypted with a non-exportable Android Keystore key. " +
+                            "SFTP host keys are pinned on first use. Use a dedicated account where possible.",
                         color = TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp),
@@ -146,6 +153,7 @@ fun RemoteScreen(vm: FileManagerViewModel) {
             shape = MaterialTheme.shapes.extraLarge,
         ) {
             RemoteForm(
+                initial = editingProfile,
                 onSave = { profile ->
                     vm.saveRemoteProfile(profile)
                     showForm = false
@@ -160,6 +168,9 @@ fun RemoteScreen(vm: FileManagerViewModel) {
 private fun RemoteRow(
     profile: RemoteProfile,
     onOpen: () -> Unit,
+    error: String?,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -211,9 +222,13 @@ private fun RemoteRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            error?.let {
+                Text(it, color = com.anatej.filemanager.ui.theme.Rose, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = onRetry) { Text("Retry", color = Gold) }
+            }
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.MoreVert, contentDescription = "Actions", tint = TextMuted, modifier = Modifier.size(17.dp))
             }
             DropdownMenu(
@@ -222,6 +237,16 @@ private fun RemoteRow(
                 containerColor = SurfaceRaised,
                 shape = MaterialTheme.shapes.medium,
             ) {
+                DropdownMenuItem(
+                    text = { Text("Edit", color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = Gold) },
+                    onClick = { menu = false; onEdit() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Retry connection", color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = Gold) },
+                    onClick = { menu = false; onRetry() },
+                )
                 DropdownMenuItem(
                     text = { Text("Open", color = TextPrimary) },
                     leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = Gold) },
@@ -243,15 +268,15 @@ private fun RemoteRow(
 }
 
 @Composable
-private fun RemoteForm(onSave: (RemoteProfile) -> Unit, onCancel: () -> Unit) {
-    var type by remember { mutableStateOf(RemoteType.FTP) }
-    var label by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf(type.defaultPort.toString()) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("") }
-    var basePath by remember { mutableStateOf("/") }
+private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit, onCancel: () -> Unit) {
+    var type by remember { mutableStateOf(initial?.type ?: RemoteType.FTP) }
+    var label by remember { mutableStateOf(initial?.label ?: "") }
+    var host by remember { mutableStateOf(initial?.host ?: "") }
+    var port by remember { mutableStateOf((initial?.port ?: type.defaultPort).toString()) }
+    var username by remember { mutableStateOf(initial?.username ?: "") }
+    var password by remember { mutableStateOf(initial?.password ?: "") }
+    var domain by remember { mutableStateOf(initial?.domain ?: "") }
+    var basePath by remember { mutableStateOf(initial?.basePath ?: "/") }
     var typeMenu by remember { mutableStateOf(false) }
 
     Column(
@@ -262,7 +287,7 @@ private fun RemoteForm(onSave: (RemoteProfile) -> Unit, onCancel: () -> Unit) {
             .padding(bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        SectionLabel("New connection")
+        SectionLabel(if (initial == null) "New connection" else "Edit connection")
         Spacer(Modifier.height(4.dp))
         Box {
             Row(
@@ -337,7 +362,7 @@ private fun RemoteForm(onSave: (RemoteProfile) -> Unit, onCancel: () -> Unit) {
                     val parsedPort = port.toIntOrNull() ?: type.defaultPort
                     onSave(
                         RemoteProfile(
-                            id = UUID.randomUUID().toString(),
+                            id = initial?.id ?: UUID.randomUUID().toString(),
                             type = type,
                             label = label.ifBlank { host },
                             host = host.trim(),

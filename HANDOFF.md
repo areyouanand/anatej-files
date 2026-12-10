@@ -1,14 +1,27 @@
-# Handoff — Anatej Files 1.0.0
+# Handoff — Anatej Files 1.1.0
 
-**Date:** 2026-11-05
+**Date:** 2026-12-10
 **Workspace:** `F:\AI stuff\Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
 **License:** GPL-3.0
-**Status:** debug + release builds green, 38 JVM tests green. The debug build was installed and
+**Status:** debug + release builds green, 47 JVM tests green. The debug build was installed and
 launched on the CPH2841 (Android 17). The phone was taken away before the final UI pass could be
 installed and re-checked on hardware.
 
 ---
+
+## 0. UI/UX overhaul — 2026-12-10
+
+The working tree now includes a broad usability pass:
+
+- Redesigned Home with global search, continue browsing, pinned places, recents, compact categories, and tools.
+- Browser type filters, visible sort/view controls, contextual Paste FAB, file-action bottom sheets, and copy-conflict choices.
+- Search across folders/internal/all volumes with type/date/size filters, recent searches, grouped results, and content snippets.
+- Operations centre with determinate transfer progress, cancellation, failure details, and retry; delete undo.
+- Searchable settings, editable remote connections with retry/error states, responsive dual-pane split, row density, larger touch targets, and reduced-motion support.
+- New `SearchFiltersTest` and `SearchEngineTest` suites. `testDebugUnitTest`, `assembleDebug`, and `lintDebug` pass.
+
+The overhaul has not yet been installed and exercised on hardware.
 
 ## 1. What this is
 
@@ -114,9 +127,8 @@ OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
 
 ## 6. Known limitations / security notes
 
-- Remote passwords are stored **unencrypted** in app-private `SharedPreferences`. Use dedicated
-  accounts; Keystore-backed encryption is the next security task.
-- SFTP uses `PromiscuousVerifier` and accepts any host key. Host-key pinning is not implemented.
+- Remote passwords are encrypted with a non-exportable Android Keystore key before being stored.
+- SFTP pins host keys on first use and rejects changed keys until the pins are reset.
 - SSH key authentication is not implemented (password only).
 - ZIP passwords are not supported (7z and RAR passwords are).
 - SMB share discovery is not implemented; enter a share path.
@@ -139,6 +151,6 @@ is in the working tree as the next commit.
 
 1. Reinstall the latest debug APK and visually check the four final UI changes (§2).
 2. Finish the device checklist in §5.
-3. Encrypt remote credentials with an Android Keystore key; pin SFTP host keys.
+3. Validate the new UI/UX flows on hardware, including remote retry/edit and operations cancellation.
 4. Add tests for `FileOps.uniqueName`, remote path helpers and `FileCrypto` streaming edge cases.
 5. Optional: FTP server, casting, widgets, SMB discovery and ZIP password support.

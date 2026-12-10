@@ -22,13 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Refresh
@@ -73,7 +73,7 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.onBrowser() }) {
-                Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
             }
             Column(Modifier.weight(1f)) {
                 Text("Storage analyzer", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
@@ -267,7 +267,7 @@ private fun kindIcon(kind: EntryKind): ImageVector = when (kind) {
     EntryKind.APK -> Icons.Outlined.Android
     EntryKind.TEXT -> Icons.Outlined.Code
     EntryKind.FOLDER -> Icons.Outlined.Folder
-    EntryKind.OTHER -> Icons.Outlined.InsertDriveFile
+    EntryKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
 @Composable

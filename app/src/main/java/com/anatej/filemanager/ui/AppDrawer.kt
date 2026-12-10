@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
@@ -63,6 +65,7 @@ fun AppDrawer(
     onOpenAnalyzer: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenRemote: () -> Unit,
+    onOpenOperations: () -> Unit,
 ) {
     val spec = LocalAnatejSpec.current
     val volume = vm.volumes.firstOrNull()
@@ -115,12 +118,16 @@ fun AppDrawer(
             DrawerItem(Icons.Outlined.BarChart, "Storage analyzer", onOpenAnalyzer, onClose)
             DrawerItem(Icons.Outlined.Delete, "Recycle bin", onOpenTrash, onClose)
             DrawerItem(Icons.Outlined.Cloud, "Remote storage", onOpenRemote, onClose)
+            DrawerItem(Icons.Outlined.History, "Operations", onOpenOperations, onClose)
 
-            if (vm.volumes.isNotEmpty()) {
+            // The primary volume is already shown in the summary card above.
+            // List only additional volumes here so its name is not repeated.
+            val otherVolumes = vm.volumes.drop(1)
+            if (otherVolumes.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                SectionLabel("Volumes")
+                SectionLabel("Other storage")
                 Spacer(Modifier.height(4.dp))
-                vm.volumes.forEach { volumeItem ->
+                otherVolumes.forEach { volumeItem ->
                     DrawerItem(
                         Icons.Outlined.Storage,
                         volumeItem.name,
@@ -197,6 +204,7 @@ private fun DrawerItem(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable { onClick(); onClose() }
+            .heightIn(min = 48.dp)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -6,7 +6,7 @@ root browsing, archives, remote storage, a recycle bin, storage analysis, app ba
 viewers, checksums and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 - **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
 - **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, six themes + nine accent gradients
 - **License:** GPL-3.0
@@ -26,10 +26,12 @@ viewers, checksums and password-based file encryption.
 - Show/hide dotfiles
 - Long-press or checkbox multi-select; select all
 - Favourites/bookmarks, recent locations and quick-access categories
-- Search by filename, with an optional text-content pass for readable files
+- Search by filename or text content across the current folder, internal storage, or all volumes
+- Search filters for file type, modification date, and minimum size, plus recent searches and grouped results
 - Cut/copy/paste between local storage, SD/SAF folders, root paths and remote servers
+- Explicit copy-conflict choices: keep both, replace, or skip
 - Rename, batch rename (`{name}`, `{ext}`, `{n}`), create folder/file, delete
-- **Recycle bin** with 30-day retention, restore and permanent delete
+- **Recycle bin** with 30-day retention, restore, permanent delete, and undo after deletion
 - Properties (recursive size, file/folder count, permissions, modified date)
 - Share, open with, copy path, install APK
 - **SHA-256 checksums**
@@ -65,7 +67,8 @@ viewers, checksums and password-based file encryption.
 - **Storage analyzer** by type, largest folders and largest files
 - **Application manager**: launch, app info, uninstall, back up the base APK
 - **About screen** with version, package, feature list, privacy notes, licence and credits
-- Home dashboard with storage usage, categories, volumes, bookmarks and tools
+- **Operations centre** with progress, cancellation, failure details, and retry for transfers
+- Home dashboard with global search, continue browsing, pinned places, recents, categories, volumes, and tools
 
 ### Themes
 
@@ -83,8 +86,8 @@ language, border weight, ambient background and browser row layout.
 
 **Accent gradients** are independent of the theme: Gold, Emerald, Cyan, Magenta, Violet, Sunset,
 Ice, Rose and Toxic. **Background motion** can be Animated (~30 fps), Static (one frame) or Off.
-The selected theme, accent and motion persist across restarts and apply to every screen,
-dialog, pill, card and viewer chrome.
+The selected theme, accent, row density, and motion persist across restarts and apply to every screen,
+dialog, pill, card and viewer chrome. System-wide reduced-motion settings disable ambient animation.
 
 ### Not implemented yet
 
@@ -92,7 +95,7 @@ The following Solid File Explorer features are deliberately listed rather than c
 
 - FTP **server** and HTTP sharing from the phone
 - Chromecast/DLNA media casting
-- SSH **key** authentication (password auth works) and pinned SFTP host keys
+- SSH **key** authentication (password auth works; host keys are pinned on first use)
 - Password-protected **ZIP** creation/extraction (7z and RAR passwords work)
 - SMB share discovery (enter a share path such as `/share/folder`)
 - Cloud sync accounts beyond Android's SAF providers
@@ -116,11 +119,11 @@ Requirements:
 `local.properties` points at the SDK on this machine and is not required in a fresh checkout;
 Android Studio recreates it.
 
-Debug output (ABI splits are intentionally disabled because the remote/archive libraries are
-pure Java):
+Builds produce a universal APK plus ABI-specific APKs for `arm64-v8a`, `armeabi-v7a`,
+and `x86_64`. Use the universal debug APK for the simplest local install:
 
 ```
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/app-universal-debug.apk
 ```
 
 The debug APK is large because it carries BouncyCastle, sshj, jcifs-ng, OkHttp and the archive
@@ -171,18 +174,19 @@ app/src/main/java/com/anatej/filemanager/
     FileVisuals.kt             type icons, colours and thumbnails
     AppDrawer.kt               navigation drawer
     screens/                   home, browser, settings, apps, analyzer, trash,
-                               search, collections, remote, viewers
+                               search, collections, remote, operations, viewers
 ```
 
 ## Security and privacy
 
 - No account, analytics, ads or telemetry.
 - `INTERNET` is used only by the remote-storage clients you configure.
-- Remote passwords are stored in the app-private `SharedPreferences`. They are not uploaded,
-  but they are **not encrypted at rest**. Use dedicated accounts and revoke credentials you
-  stop using.
-- SFTP currently accepts any host key (`PromiscuousVerifier`). This protects against passive
-  sniffing but not an active man-in-the-middle. Host-key pinning is on the roadmap.
+- Remote passwords are encrypted with AES-256-GCM using a non-exportable Android Keystore key
+  before being written to app-private `SharedPreferences`. Backups and cleartext traffic are
+  disabled. Use dedicated accounts and revoke credentials you stop using.
+- SFTP pins the server's host key on first use (SHA-256 fingerprint). A later connection with a
+  different key is rejected; Settings → SFTP host keys resets the pins if you trust a changed key.
+- WebDAV requires `https://`. Host keys and credentials are never uploaded or telemetry'd.
 - Root mode executes commands through `su`; it is only available when the device grants root.
 - File encryption is portable: the `.anatej` file contains a magic header, salt, nonce and
   iteration count, then AES-256-GCM ciphertext. A wrong password fails the authentication tag
@@ -193,12 +197,13 @@ app/src/main/java/com/anatej/filemanager/
 
 ## Tests
 
-38 JVM tests cover:
+47 JVM tests cover:
 
 - `ModelsTest` — byte/count formatting, sorting, folders-first, path/breadcrumb helpers,
   file-kind detection and location-key round trips
 - `ThemeCatalogTest` — six unique themes, nine accents, fallback, corner styles, chamfered
   Cyberpunk shapes, ambient effects and row layouts
+- `ThemeContrastTest` — primary, secondary, and muted text contrast across every theme surface
 - `RootShellTest` — toybox/SELinux listing parsing, symlinks, hidden files, permission bits and
   garbage-line rejection
 - `FileCryptoTest` — known SHA-256 vector, encrypt/decrypt round trip, wrong-password rejection,
@@ -207,16 +212,23 @@ app/src/main/java/com/anatej/filemanager/
   suffix stripping and format detection
 - `RemoteModelsTest` — path normalisation, child/parent helpers, root naming and remote
   location-key round trips
+- `SecurityHelpersTest` — entry-name validation (no `..`, separators or control characters) and
+  stable SSH host-key fingerprints
+- `SearchFiltersTest` — type/date/size constraints and filter toggling
+- `SearchEngineTest` — nested filename search, content snippets, filters, and result caps
 
-Run with:
+One instrumented Compose test (`SmokeUiTest`) verifies that the themed Material 3 tree renders on
+a device/emulator. Run both with:
 
 ```bash
 ./gradlew testDebugUnitTest
+./gradlew connectedDebugAndroidTest   # requires a connected device or emulator
 ```
 
 ## Status
 
-**1.0.0 is build-, unit-test and initial-device verified.** The debug APK is installed on the
+**1.1.0 is build- and unit-test verified, with initial-device verification of the original UI.**
+The UI/UX overhaul is built and tested but still needs a fresh device pass. The debug APK was installed on the
 CPH2841 (Android 17, package `com.anatej.filemanager.debug`). Runtime checks completed:
 launch, All files access, internal-storage listing, friendly volume title/breadcrumb, the
 storage card actually opening the volume, and switching the whole UI to **Matrix** with its

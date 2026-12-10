@@ -10,6 +10,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 
 /**
  * Reads and writes the three location families the app supports:
@@ -198,7 +199,8 @@ class FileRepository(private val context: Context) {
         }.getOrDefault(false)
 
         is Location.Saf -> runCatching {
-            openOutput(entry)?.use { output -> output.write(text.toByteArray()) }
+            val output = openOutput(entry) ?: return@runCatching false
+            output.use { it.write(text.toByteArray()) }
             true
         }.getOrDefault(false)
 
@@ -221,7 +223,9 @@ class FileRepository(private val context: Context) {
         parent: Location,
         name: String,
         mime: String = "application/octet-stream",
-    ): FileEntry? = when (parent) {
+    ): FileEntry? {
+        if (!isValidEntryName(name)) return null
+        return when (parent) {
         is Location.Local -> {
             val file = File(childPath(parent.path, name))
             runCatching { file.createNewFile() }.getOrDefault(false)
@@ -258,9 +262,12 @@ class FileRepository(private val context: Context) {
         }
 
         is Location.Remote -> remote.createFile(parent, name)
+        }
     }
 
-    fun createDirectory(parent: Location, name: String): FileEntry? = when (parent) {
+    fun createDirectory(parent: Location, name: String): FileEntry? {
+        if (!isValidEntryName(name)) return null
+        return when (parent) {
         is Location.Local -> {
             val file = File(childPath(parent.path, name))
             if (file.mkdirs() || file.isDirectory) entryFor(file) else null
@@ -295,6 +302,7 @@ class FileRepository(private val context: Context) {
         }
 
         is Location.Remote -> remote.createDirectory(parent, name)
+        }
     }
 
     fun delete(entry: FileEntry): Boolean = when (val location = entry.location) {
@@ -309,14 +317,19 @@ class FileRepository(private val context: Context) {
     }
 
     private fun deleteLocal(file: File): Boolean {
-        if (file.isDirectory) {
-            file.listFiles()?.forEach { child -> deleteLocal(child) }
+        // File.isDirectory follows symlinks; only recurse into real directories
+        // so deleting a link never removes its target (possibly outside storage).
+        var childrenOk = true
+        if (file.isDirectory && !Files.isSymbolicLink(file.toPath())) {
+            file.listFiles()?.forEach { child ->
+                if (!deleteLocal(child)) childrenOk = false
+            }
         }
-        return runCatching { file.delete() }.getOrDefault(false)
+        return childrenOk && runCatching { file.delete() }.getOrDefault(false)
     }
 
     fun rename(entry: FileEntry, newName: String): Boolean {
-        if (newName.isBlank() || newName.contains('/')) return false
+        if (!isValidEntryName(newName)) return false
         return when (val location = entry.location) {
             is Location.Local -> {
                 val source = File(location.path)
@@ -342,6 +355,8 @@ class FileRepository(private val context: Context) {
     fun upload(entry: FileEntry, input: InputStream): Boolean = remote.upload(entry, input)
 
     fun disconnectRemote(profileId: String) = remote.disconnect(profileId)
+
+    fun forgetHostKeys() = remote.forgetHostKeys()
 
     fun renameToPath(entry: FileEntry, destination: Location): Boolean = when {
         entry.location is Location.Local && destination is Location.Local -> {

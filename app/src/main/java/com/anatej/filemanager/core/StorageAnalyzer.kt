@@ -3,6 +3,7 @@ package com.anatej.filemanager.core
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.nio.file.Files
 import java.util.ArrayDeque
 
 data class FolderUsage(val name: String, val path: String, val bytes: Long)
@@ -18,8 +19,8 @@ data class AnalyzerReport(
 )
 
 /**
- * Iterative storage scan. It never follows symbolic links (File.listFiles does
- * not either) and stops cleanly when the caller's coroutine is cancelled.
+ * Iterative storage scan. Symbolic links are skipped explicitly because
+ * File.isDirectory follows them, and stops cleanly on coroutine cancellation.
  */
 object StorageAnalyzer {
 
@@ -45,6 +46,7 @@ object StorageAnalyzer {
                 currentCoroutineContext().ensureActive()
                 visited++
                 if (visited % 150 == 0) onProgress(child.absolutePath)
+                if (Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) {
                     folders++
                     stack.add(child to if (prefix.isEmpty()) child.name else "$prefix/${child.name}")
@@ -75,7 +77,7 @@ object StorageAnalyzer {
         // where the space went without a second traversal.
         root.listFiles()?.forEach { child ->
             currentCoroutineContext().ensureActive()
-            if (child.isDirectory) {
+            if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
                 topFolders += FolderUsage(child.name, child.absolutePath, directorySize(child))
             }
         }
@@ -102,6 +104,7 @@ object StorageAnalyzer {
             val children = current.listFiles() ?: continue
             for (child in children) {
                 guard++
+                if (Files.isSymbolicLink(child.toPath())) continue
                 if (child.isDirectory) stack.add(child) else total += child.length()
             }
         }

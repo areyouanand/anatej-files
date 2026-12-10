@@ -9,7 +9,7 @@ import org.json.JSONObject
  * Non-secret app configuration. Bookmarks and remote profiles are the only
  * user data kept here; file contents never are.
  */
-class Prefs(context: Context) {
+class Prefs(context: Context) : HostKeyStore {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("anatej.files.settings", Context.MODE_PRIVATE)
@@ -33,6 +33,10 @@ class Prefs(context: Context) {
     var showThumbnails: Boolean
         get() = prefs.getBoolean(KEY_THUMBNAILS, true)
         set(value) = prefs.edit().putBoolean(KEY_THUMBNAILS, value).apply()
+
+    var rowDensity: String
+        get() = prefs.getString(KEY_DENSITY, RowDensity.COMFORTABLE.name) ?: RowDensity.COMFORTABLE.name
+        set(value) = prefs.edit().putString(KEY_DENSITY, value).apply()
 
     var gridMode: Boolean
         get() = prefs.getBoolean(KEY_GRID, false)
@@ -120,6 +124,26 @@ class Prefs(context: Context) {
         prefs.edit().putString(KEY_BOOKMARKS, array.toString()).apply()
     }
 
+    // -------------------------------------------------------- recent searches
+
+    fun recentSearches(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_SEARCHES, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun addRecentSearch(query: String) {
+        if (query.isBlank()) return
+        val next = (listOf(query.trim()) + recentSearches().filterNot { it.equals(query, true) }).take(8)
+        prefs.edit().putString(KEY_RECENT_SEARCHES, JSONArray(next).toString()).apply()
+    }
+
+    fun clearRecentSearches() {
+        prefs.edit().remove(KEY_RECENT_SEARCHES).apply()
+    }
+
     // ---------------------------------------------------------- SAF locations
 
     data class CloudFolder(val label: String, val treeUri: String)
@@ -160,13 +184,25 @@ class Prefs(context: Context) {
 
     fun remoteProfiles(): List<RemoteProfile> {
         val raw = prefs.getString(KEY_REMOTE, null) ?: return emptyList()
-        return runCatching {
+        var needsMigration = false
+        val profiles = runCatching {
             val array = JSONArray(raw)
             buildList {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val id = item.optString("id")
                     if (id.isBlank()) continue
+                    val stored = item.optString("password")
+                    val password = when {
+                        stored.isEmpty() -> ""
+                        stored.startsWith(PASSWORD_PREFIX) ->
+                            CredentialCipher.decrypt(stored.removePrefix(PASSWORD_PREFIX)) ?: ""
+                        else -> {
+                            // Old unencrypted value: keep it in memory and rewrite it below.
+                            needsMigration = true
+                            stored
+                        }
+                    }
                     add(
                         RemoteProfile(
                             id = id,
@@ -175,7 +211,7 @@ class Prefs(context: Context) {
                             host = item.optString("host"),
                             port = item.optInt("port", RemoteType.fromName(item.optString("type")).defaultPort),
                             username = item.optString("username"),
-                            password = item.optString("password"),
+                            password = password,
                             domain = item.optString("domain"),
                             basePath = normalizeRemotePath(item.optString("basePath", "/")),
                         ),
@@ -183,6 +219,8 @@ class Prefs(context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
+        if (needsMigration) writeRemoteProfiles(profiles)
+        return profiles
     }
 
     fun remoteProfile(id: String): RemoteProfile? = remoteProfiles().firstOrNull { it.id == id }
@@ -207,7 +245,11 @@ class Prefs(context: Context) {
                     .put("host", profile.host)
                     .put("port", profile.port)
                     .put("username", profile.username)
-                    .put("password", profile.password)
+                    .put(
+                        "password",
+                        CredentialCipher.encrypt(profile.password)
+                            ?.let { PASSWORD_PREFIX + it } ?: "",
+                    )
                     .put("domain", profile.domain)
                     .put("basePath", profile.basePath),
             )
@@ -232,13 +274,47 @@ class Prefs(context: Context) {
         prefs.edit().putString(KEY_RECENT, array.toString()).apply()
     }
 
+    // ------------------------------------------------------- SFTP host keys
+
+    private fun hostKeys(): MutableMap<String, String> {
+        val raw = prefs.getString(KEY_HOST_KEYS, null) ?: return mutableMapOf()
+        return runCatching {
+            val result = mutableMapOf<String, String>()
+            val objectValue = JSONObject(raw)
+            objectValue.keys().forEach { key ->
+                result[key] = objectValue.optString(key)
+            }
+            result
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun writeHostKeys(keys: Map<String, String>) {
+        val objectValue = JSONObject()
+        keys.forEach { (key, fingerprint) -> objectValue.put(key, fingerprint) }
+        prefs.edit().putString(KEY_HOST_KEYS, objectValue.toString()).apply()
+    }
+
+    override fun pinnedFingerprint(key: String): String? = hostKeys()[key]
+
+    override fun rememberFingerprint(key: String, fingerprint: String) {
+        val next = hostKeys().apply { put(key, fingerprint) }
+        writeHostKeys(next)
+    }
+
+    override fun forgetFingerprints() {
+        prefs.edit().remove(KEY_HOST_KEYS).apply()
+    }
+
     private companion object {
+        const val PASSWORD_PREFIX = "enc:"
+        const val KEY_HOST_KEYS = "remote.hostKeys"
         const val KEY_THEME = "appearance.theme"
         const val KEY_ACCENT = "appearance.accent"
         const val KEY_MOTION = "appearance.motion"
         const val KEY_HIDDEN = "browser.hidden"
         const val KEY_THUMBNAILS = "browser.thumbnails"
         const val KEY_GRID = "browser.grid"
+        const val KEY_DENSITY = "browser.rowDensity"
         const val KEY_DUAL = "browser.dualPane"
         const val KEY_CONFIRM_DELETE = "browser.confirmDelete"
         const val KEY_TRASH = "browser.recycleBin"
@@ -247,6 +323,7 @@ class Prefs(context: Context) {
         const val KEY_SORT_ASC = "browser.sortAscending"
         const val KEY_FOLDERS_FIRST = "browser.foldersFirst"
         const val KEY_LAST_LOCATION = "browser.lastLocation"
+        const val KEY_RECENT_SEARCHES = "search.recent"
         const val KEY_BOOKMARKS = "bookmarks.items"
         const val KEY_CLOUD = "cloud.folders"
         const val KEY_REMOTE = "remote.profiles"
