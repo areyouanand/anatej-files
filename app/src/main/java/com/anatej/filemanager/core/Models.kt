@@ -134,7 +134,13 @@ data class SearchFilters(
 }
 
 /** How a transfer resolves a name that already exists at the destination. */
-enum class ConflictPolicy { KEEP_BOTH, REPLACE, SKIP }
+enum class ConflictPolicy { KEEP_BOTH, REPLACE, SKIP, MERGE }
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
 
 enum class RowDensity(val label: String) {
     COMFORTABLE("Comfortable"),

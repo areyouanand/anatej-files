@@ -61,7 +61,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = vm::onSettings) {
+                IconButton(onClick = vm::navigateBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
                 }
                 Column(Modifier.weight(1f)) {
@@ -100,9 +100,9 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "A local-first file manager with tabs, dual pane, archives, remote storage, " +
-                        "a recycle bin, storage analysis, app backups and the six-theme Anatej " +
-                        "design language shared with Anatej Wallet.",
+                    "A local-first file manager with tabs, dual pane, archives, a recycle bin, " +
+                        "storage analysis, app backups and a soft, accessible claymorphism " +
+                        "design language.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -120,7 +120,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 AboutBullet("Image, PDF, audio, video and text viewers")
                 AboutBullet("Recycle bin, batch rename and storage analyzer")
                 AboutBullet("SHA-256 checksums and AES-256-GCM file encryption")
-                AboutBullet("Six themes, nine accent gradients and ambient motion")
+                AboutBullet("Unified claymorphism design with smooth, reduced-motion-aware transitions")
                 AboutBullet("No account, no analytics, no ads")
             }
         }
@@ -137,8 +137,8 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "The app has no account, telemetry or cloud sync. The INTERNET permission is " +
-                        "used only by remote servers you configure. Remote passwords are stored in " +
-                        "the app's private preferences and are not uploaded.",
+                        "used only by remote servers you configure. Remote passwords are encrypted " +
+                        "with a non-exportable Android Keystore key and are not uploaded.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )

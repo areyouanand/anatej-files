@@ -87,7 +87,7 @@ fun RemoteScreen(vm: FileManagerViewModel) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.onBrowser() }) {
+            IconButton(onClick = { vm.navigateBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
             }
             Column(Modifier.weight(1f)) {

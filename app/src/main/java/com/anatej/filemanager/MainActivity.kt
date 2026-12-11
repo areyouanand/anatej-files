@@ -1,6 +1,7 @@
 package com.anatej.filemanager
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -19,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,20 +29,30 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Text
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +70,21 @@ import com.anatej.filemanager.ui.AnatejSurface
 import com.anatej.filemanager.ui.HostActions
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.LocalThumbnailLoader
-import com.anatej.filemanager.ui.ProgressDialog
-import com.anatej.filemanager.ui.theme.AnatejTheme
+import com.anatej.filemanager.ui.ClayBottomSheet
+import com.anatej.filemanager.ui.ClayBottomBar
+import com.anatej.filemanager.ui.ClayBottomItem
+import com.anatej.filemanager.ui.TaskTrayPill
+import com.anatej.filemanager.ui.TaskTraySheet
+import com.anatej.filemanager.core.ThemeMode
+import com.anatej.filemanager.ui.theme.AnatejClayTheme
+import com.anatej.filemanager.ui.theme.ClayPalette
+import com.anatej.filemanager.ui.theme.LocalClayPalette
+import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
+import androidx.compose.ui.graphics.luminance
 import com.anatej.filemanager.ui.screens.AnalyzerScreen
 import com.anatej.filemanager.ui.screens.AboutScreen
 import com.anatej.filemanager.ui.screens.AppsScreen
@@ -74,6 +95,7 @@ import com.anatej.filemanager.ui.screens.HomeScreen
 import com.anatej.filemanager.ui.screens.ImageViewerScreen
 import com.anatej.filemanager.ui.screens.MediaPlayerScreen
 import com.anatej.filemanager.ui.screens.OperationsScreen
+import com.anatej.filemanager.ui.screens.MoreSheet
 import com.anatej.filemanager.ui.screens.PdfViewerScreen
 import com.anatej.filemanager.ui.screens.RemoteScreen
 import com.anatej.filemanager.ui.screens.SearchScreen
@@ -85,11 +107,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val vm: FileManagerViewModel by viewModels()
+    private var reducedMotion by mutableStateOf(!ValueAnimator.areAnimatorsEnabled())
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge(
-            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { systemDark },
+            navigationBarStyle = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { systemDark },
         )
         super.onCreate(savedInstanceState)
 
@@ -160,13 +185,15 @@ class MainActivity : ComponentActivity() {
                 pickOpenFile = {},
             )
 
-            val reducedMotion = remember {
-                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (vm.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
             }
-            AnatejTheme(
-                themeId = vm.themeId,
-                accentId = vm.accentId,
-                ambientMotion = if (reducedMotion) "OFF" else vm.ambientMotion,
+            AnatejClayTheme(
+                palette = if (darkTheme) ClayPalette.Dark else ClayPalette.Light,
+                reducedMotion = reducedMotion,
             ) {
                 CompositionLocalProvider(
                     LocalHostActions provides host,
@@ -180,19 +207,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        reducedMotion = !ValueAnimator.areAnimatorsEnabled()
         vm.refreshStorageState()
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivity) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var showMore by remember { mutableStateOf(false) }
+    var showTask by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val hostState = remember { SnackbarHostState() }
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
 
     BackHandler {
         if (!vm.onBack()) activity.finish()
+    }
+
+    val clayDark = LocalClayPalette.current.background.luminance() < 0.5f
+    LaunchedEffect(vm.screen, clayDark) {
+        val darkViewer = vm.screen is Screen.ImageViewer || vm.screen is Screen.MediaPlayer
+        val lightBars = !darkViewer && !clayDark
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
+    }
+
+    LaunchedEffect(vm.operation?.id) {
+        if (vm.operation == null) showTask = false
     }
 
     LaunchedEffect(vm.pendingIntent) {
@@ -221,26 +266,24 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
             AppDrawer(
                 vm = vm,
                 onClose = { scope.launch { drawerState.close() } },
-                onOpenHome = vm::onHome,
-                onOpenBrowser = vm::onBrowser,
                 onOpenSettings = vm::onSettings,
-                onOpenApps = vm::loadApps,
-                onOpenAnalyzer = {
-                    vm.analyze(
-                        Location.Local(Environment.getExternalStorageDirectory().absolutePath),
-                    )
-                },
-                onOpenTrash = vm::loadTrash,
-                onOpenRemote = vm::loadRemoteProfiles,
-                onOpenOperations = vm::onOperations,
+                onOpenAbout = vm::onAbout,
             )
         },
     ) {
         AnatejSurface {
             Box(Modifier.fillMaxSize()) {
+                val reduced = LocalClayReducedMotion.current
                 AnimatedContent(
                     targetState = vm.screen,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+                    transitionSpec = {
+                        if (reduced) {
+                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        } else {
+                            fadeIn(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) togetherWith
+                                fadeOut(tween(90))
+                        }
+                    },
                     label = "screen",
                 ) { screen ->
                 when (screen) {
@@ -272,7 +315,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     hostState = hostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 84.dp),
+                        .padding(bottom = 104.dp),
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
@@ -281,19 +324,44 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                         actionColor = Gold,
                     )
                 }
+                if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) {
+                    ClayBottomBar(
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
+                        items = listOf(
+                            ClayBottomItem("Home", Icons.Outlined.Home, vm.screen is Screen.Home, vm::onHome),
+                            ClayBottomItem("Files", Icons.Outlined.FolderOpen, vm.screen is Screen.Browser, vm::onBrowser),
+                            ClayBottomItem("Search", Icons.Outlined.Search, vm.screen is Screen.Search) { vm.openSearch() },
+                            ClayBottomItem("More", Icons.Outlined.MoreHoriz, false) { showMore = true },
+                        ),
+                    )
+                }
             }
         }
     }
 
+    if (showMore) {
+        ClayBottomSheet(onDismissRequest = { showMore = false }) {
+            MoreSheet(vm) { showMore = false }
+        }
+    }
+
     vm.operation?.let { operation ->
-        ProgressDialog(
-            title = operation.title,
-            progress = operation.progress,
-            detail = operation.detail,
-            current = operation.current,
-            total = operation.total,
-            onCancel = if (operation.cancellable) vm::cancelOperation else null,
-        )
+        if (showTask) {
+            TaskTraySheet(
+                operation = operation,
+                onCancel = vm::cancelOperation,
+                onDismiss = { showTask = false },
+            )
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                val bottomPadding = if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) 104.dp else 24.dp
+                TaskTrayPill(
+                    operation = operation,
+                    onClick = { showTask = true },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = bottomPadding),
+                )
+            }
+        }
     }
 
     vm.inspected?.let { inspected ->

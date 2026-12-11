@@ -2,6 +2,7 @@ package com.anatej.filemanager.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -10,139 +11,156 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 
-const val MOTION_ANIMATED = "ANIMATED"
-const val MOTION_STATIC = "STATIC"
-const val MOTION_OFF = "OFF"
+val LocalClayPalette = staticCompositionLocalOf { ClayPalette.Light }
+val LocalClaySpec = staticCompositionLocalOf { ClaySpec.Default }
 
-val LocalAnatejPalette = staticCompositionLocalOf { ThemeCatalog.default.palette }
-val LocalAnatejSpec = staticCompositionLocalOf { ThemeCatalog.default }
-val LocalAnatejAmbientMotion = staticCompositionLocalOf { MOTION_ANIMATED }
-
-// ---------------------------------------------------------------- tokens
-// These are the app's chrome colours. Every screen uses them so switching the
-// theme recolours the whole UI; file-type colours stay in FileVisuals.
-
+// Compatibility token names used throughout the app. They all resolve to the
+// single clay palette; there are no selectable legacy themes.
 val Ink: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.ink
+    get() = LocalClayPalette.current.background
 
 val Night: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.night
+    get() = LocalClayPalette.current.surface
 
 val Surface: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.surface
+    get() = LocalClayPalette.current.surface
 
 val SurfaceRaised: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.surfaceRaised
+    get() = LocalClayPalette.current.surfaceRaised
 
 val SurfaceSoft: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.surfaceSoft
+    get() = LocalClayPalette.current.surfaceSoft
 
 val Gold: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.accent
+    get() = LocalClayPalette.current.accent
 
 val GoldBright: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.accentBright
+    get() = LocalClayPalette.current.accentBright
 
 val GoldDeep: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.accentDeep
+    get() = LocalClayPalette.current.accentDeep
 
 val Mint: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.secondary
+    get() = LocalClayPalette.current.secondary
 
 val Sky: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.tertiary
+    get() = LocalClayPalette.current.tertiary
 
 val Rose: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.danger
+    get() = LocalClayPalette.current.danger
 
 val TextPrimary: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.textPrimary
+    get() = LocalClayPalette.current.textPrimary
 
 val TextSecondary: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.textSecondary
+    get() = LocalClayPalette.current.textSecondary
 
 val TextMuted: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.textMuted
+    get() = LocalClayPalette.current.textMuted
 
 val OutlineSoft: Color
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejPalette.current.outline
+    get() = LocalClayPalette.current.outline
 
-/** Border weight used by buttons, cards, pills and dialogs for this theme. */
 val AnatejBorderWidth: Dp
     @Composable @ReadOnlyComposable
-    get() = LocalAnatejSpec.current.shape.border
-
-// ---------------------------------------------------------------- theme
+    get() = LocalClaySpec.current.border
 
 @Composable
-fun AnatejTheme(
-    themeId: String = ThemeCatalog.default.id,
-    accentId: String? = null,
-    ambientMotion: String = MOTION_ANIMATED,
+fun AnatejClayTheme(
+    palette: ClayPalette = ClayPalette.Light,
+    spec: ClaySpec = ClaySpec.Default,
+    motion: ClayMotion = ClayMotion.Default,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val base = ThemeCatalog.byId(themeId)
-    val accent = AccentCatalog.byId(accentId)
-    val palette = accent?.applyTo(base.palette) ?: base.palette
-    val themed = base.copy(palette = palette)
     CompositionLocalProvider(
-        LocalAnatejPalette provides palette,
-        LocalAnatejSpec provides themed,
-        LocalAnatejAmbientMotion provides ambientMotion,
+        LocalClayPalette provides palette,
+        LocalClaySpec provides spec,
+        LocalClayMotion provides motion,
+        LocalClayReducedMotion provides reducedMotion,
     ) {
         MaterialTheme(
-            colorScheme = schemeFor(palette),
-            typography = anatejTypography(base),
-            shapes = anatejShapes(themed),
+            colorScheme = clayColorScheme(palette),
+            typography = ClayTypography,
+            shapes = ClayShapes,
             content = content,
         )
     }
 }
 
-private fun schemeFor(p: AnatejPalette) = darkColorScheme(
+private fun clayColorScheme(p: ClayPalette) = if (p.background.luminance() < 0.5f) darkColorScheme(
     primary = p.accent,
     onPrimary = p.onAccent,
-    primaryContainer = p.accentDeep,
-    onPrimaryContainer = p.accentBright,
+    primaryContainer = p.accentBright,
+    onPrimaryContainer = p.textPrimary,
+    inversePrimary = p.accentBright,
     secondary = p.secondary,
-    onSecondary = onColorFor(p.secondary),
+    onSecondary = p.onAccent,
     secondaryContainer = p.surfaceSoft,
     onSecondaryContainer = p.textPrimary,
     tertiary = p.tertiary,
-    onTertiary = onColorFor(p.tertiary),
+    onTertiary = p.onAccent,
     tertiaryContainer = p.surfaceSoft,
     onTertiaryContainer = p.textPrimary,
-    background = p.ink,
+    background = p.background,
     onBackground = p.textPrimary,
-    surface = p.night,
+    surface = p.surface,
     onSurface = p.textPrimary,
-    surfaceVariant = p.surfaceRaised,
+    surfaceVariant = p.surfaceSoft,
     onSurfaceVariant = p.textSecondary,
-    outline = p.outline,
-    outlineVariant = p.surfaceSoft,
-    error = p.danger,
-    onError = onColorFor(p.danger),
-    errorContainer = p.danger.copy(alpha = 0.22f),
-    onErrorContainer = p.textPrimary,
+    surfaceTint = p.accent,
     inverseSurface = p.textPrimary,
-    inverseOnSurface = p.ink,
+    inverseOnSurface = p.surface,
+    error = p.danger,
+    onError = p.onAccent,
+    errorContainer = p.danger.copy(alpha = 0.14f),
+    onErrorContainer = p.danger,
+    outline = p.outline,
+    outlineVariant = p.outline.copy(alpha = 0.55f),
+    scrim = Color.Black,
+) else lightColorScheme(
+    primary = p.accent,
+    onPrimary = p.onAccent,
+    primaryContainer = p.accentBright,
+    onPrimaryContainer = p.textPrimary,
+    inversePrimary = p.accentBright,
+    secondary = p.secondary,
+    onSecondary = p.onAccent,
+    secondaryContainer = p.surfaceSoft,
+    onSecondaryContainer = p.textPrimary,
+    tertiary = p.tertiary,
+    onTertiary = p.onAccent,
+    tertiaryContainer = p.surfaceSoft,
+    onTertiaryContainer = p.textPrimary,
+    background = p.background,
+    onBackground = p.textPrimary,
+    surface = p.surface,
+    onSurface = p.textPrimary,
+    surfaceVariant = p.surfaceSoft,
+    onSurfaceVariant = p.textSecondary,
+    surfaceTint = p.accent,
+    inverseSurface = p.textPrimary,
+    inverseOnSurface = p.surface,
+    error = p.danger,
+    onError = p.onAccent,
+    errorContainer = p.danger.copy(alpha = 0.14f),
+    onErrorContainer = p.danger,
+    outline = p.outline,
+    outlineVariant = p.outline.copy(alpha = 0.55f),
     scrim = Color.Black,
 )
-
-private fun onColorFor(color: Color): Color =
-    if (color.luminance() > 0.45f) Color(0xFF0A0A0A) else Color(0xFFF7F5EF)

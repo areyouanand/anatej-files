@@ -17,17 +17,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
@@ -42,11 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.LocalAnatejSpec
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
@@ -58,20 +54,14 @@ import com.anatej.filemanager.ui.theme.TextSecondary
 fun AppDrawer(
     vm: FileManagerViewModel,
     onClose: () -> Unit,
-    onOpenHome: () -> Unit,
-    onOpenBrowser: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenApps: () -> Unit,
-    onOpenAnalyzer: () -> Unit,
-    onOpenTrash: () -> Unit,
-    onOpenRemote: () -> Unit,
-    onOpenOperations: () -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
-    val spec = LocalAnatejSpec.current
     val volume = vm.volumes.firstOrNull()
     ModalDrawerSheet(
-        drawerContainerColor = Surface,
+        drawerContainerColor = SurfaceRaised,
         drawerContentColor = TextPrimary,
+        drawerShape = RoundedCornerShape(topEnd = 36.dp, bottomEnd = 36.dp),
         modifier = Modifier.fillMaxHeight(),
     ) {
         Column(
@@ -85,7 +75,7 @@ fun AppDrawer(
             Wordmark()
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "${spec.name} · ${spec.homeLayout.label}",
+                text = "Your files, thoughtfully organized",
                 color = TextMuted,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -112,13 +102,6 @@ fun AppDrawer(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            DrawerItem(Icons.Outlined.Home, "Home", onOpenHome, onClose)
-            DrawerItem(Icons.Outlined.FolderOpen, "Browser", onOpenBrowser, onClose)
-            DrawerItem(Icons.Outlined.Apps, "Applications", onOpenApps, onClose)
-            DrawerItem(Icons.Outlined.BarChart, "Storage analyzer", onOpenAnalyzer, onClose)
-            DrawerItem(Icons.Outlined.Delete, "Recycle bin", onOpenTrash, onClose)
-            DrawerItem(Icons.Outlined.Cloud, "Remote storage", onOpenRemote, onClose)
-            DrawerItem(Icons.Outlined.History, "Operations", onOpenOperations, onClose)
 
             // The primary volume is already shown in the summary card above.
             // List only additional volumes here so its name is not repeated.
@@ -181,6 +164,7 @@ fun AppDrawer(
 
             Spacer(Modifier.height(16.dp))
             DrawerItem(Icons.Outlined.Settings, "Settings", onOpenSettings, onClose)
+            DrawerItem(Icons.Outlined.Info, "About", onOpenAbout, onClose)
             Spacer(Modifier.height(20.dp))
             Text(
                 "Anatej Files 1.0.0 · GPL-3.0",
@@ -235,6 +219,5 @@ private fun DrawerItem(
                 )
             }
         }
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = OutlineSoft, modifier = Modifier.size(16.dp))
     }
 }

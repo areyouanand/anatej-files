@@ -1,14 +1,14 @@
 # Anatej Files
 
-An open-source Android file manager built with Kotlin and Jetpack Compose. It brings the
-six-theme Anatej design language from **Anatej Wallet** to a full file browser: tabs, dual pane,
-root browsing, archives, remote storage, a recycle bin, storage analysis, app backups, built-in
-viewers, checksums and password-based file encryption.
+An open-source Android file manager built with Kotlin and Jetpack Compose. It pairs a
+soft, accessible claymorphism design system with a full file browser: tabs, dual pane, root
+browsing, archives, a recycle bin, storage analysis, app backups, built-in viewers, checksums,
+and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.1.0
+- **Version:** 1.2.0
 - **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
-- **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, six themes + nine accent gradients
+- **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, unified claymorphism design system
 - **License:** GPL-3.0
 
 > Solid File Explorer is a proprietary app. This project is an independent open-source
@@ -21,7 +21,7 @@ viewers, checksums and password-based file encryption.
 - Internal storage, SD cards, USB volumes and app-private storage
 - **Tabs** with add/close, per-tab history and a breadcrumb bar
 - **Dual pane** with independent navigation in each pane
-- List and grid modes, plus a distinct per-theme row design
+- Adaptive list and grid modes with comfortable/compact row density
 - Sort by name/size/date/type, ascending or descending, folders first
 - Show/hide dotfiles
 - Long-press or checkbox multi-select; select all
@@ -29,7 +29,8 @@ viewers, checksums and password-based file encryption.
 - Search by filename or text content across the current folder, internal storage, or all volumes
 - Search filters for file type, modification date, and minimum size, plus recent searches and grouped results
 - Cut/copy/paste between local storage, SD/SAF folders, root paths and remote servers
-- Explicit copy-conflict choices: keep both, replace, or skip
+- Explicit copy/move conflict choices: keep both, replace, skip, or merge folders
+- Rename conflict protection with keep-both, replace, and skip choices
 - Rename, batch rename (`{name}`, `{ext}`, `{n}`), create folder/file, delete
 - **Recycle bin** with 30-day retention, restore, permanent delete, and undo after deletion
 - Properties (recursive size, file/folder count, permissions, modified date)
@@ -67,27 +68,21 @@ viewers, checksums and password-based file encryption.
 - **Storage analyzer** by type, largest folders and largest files
 - **Application manager**: launch, app info, uninstall, back up the base APK
 - **About screen** with version, package, feature list, privacy notes, licence and credits
-- **Operations centre** with progress, cancellation, failure details, and retry for transfers
-- Home dashboard with global search, continue browsing, pinned places, recents, categories, volumes, and tools
+- **Operations centre** with byte-level progress, transfer speed, ETA, cancellation, failure details, and retry
+- Home dashboard with global search, pinned places, recents, categories, and a storage hero
+- Floating bottom navigation and a More command sheet for tools and settings
 
-### Themes
+### Claymorphism and motion
 
-Six curated themes shared with Anatej Wallet. Each changes the palette, typeface, corner
-language, border weight, ambient background and browser row layout.
+The app uses cohesive light and dark clay palettes: warm pastel surfaces, large rounded corners,
+layered soft shadows, recessed fields and progress tracks, and tactile press feedback. A persistent
+**System / Light / Dark** setting controls the app-wide appearance.
 
-| Theme | Look | Rows |
-|---|---|---|
-| **Obsidian Gold** | Charcoal, gold and quiet serif | Vault Cards |
-| **Matrix** | Terminal green, monospace, scanlines | Terminal Log |
-| **Cyberpunk** | Neon magenta/cyan, heavy display, chamfered corners | 2-col Cyber Deck |
-| **Nord Aurora** | Arctic frost, light geometric sans, hairlines | Frosted Bento |
-| **Sakura Drift** | Warm rose, cream and serif display | Editorial Stack |
-| **Amber CRT** | Warm phosphor `#FFB000`, monospace | CRT Ledger |
-
-**Accent gradients** are independent of the theme: Gold, Emerald, Cyan, Magenta, Violet, Sunset,
-Ice, Rose and Toxic. **Background motion** can be Animated (~30 fps), Static (one frame) or Off.
-The selected theme, accent, row density, and motion persist across restarts and apply to every screen,
-dialog, pill, card and viewer chrome. System-wide reduced-motion settings disable ambient animation.
+- Shared clay cards, buttons, chips, fields, dialogs, sheets, navigation, and progress bars
+- Spring-based press and screen transitions with reduced-motion support
+- Static pastel ambient blooms instead of animated theme canvases
+- Accessible contrast, 48dp touch targets, selection semantics, and large-font-safe layouts
+- Row density remains user-configurable; the six legacy themes and accent picker were removed
 
 ### Not implemented yet
 
@@ -169,7 +164,7 @@ app/src/main/java/com/anatej/filemanager/
     ThumbnailLoader.kt         image/video/PDF/APK thumbnails
     Prefs.kt                   settings, bookmarks, cloud folders, remote profiles
   ui/
-    theme/                     six-theme catalog, accents, shapes, type, ambient motion
+    theme/                     clay palette, shapes, typography, motion, compatibility tokens
     Common.kt                  cards, fields, dialogs, surface, wordmark
     FileVisuals.kt             type icons, colours and thumbnails
     AppDrawer.kt               navigation drawer
@@ -197,13 +192,12 @@ app/src/main/java/com/anatej/filemanager/
 
 ## Tests
 
-47 JVM tests cover:
+46 JVM tests cover:
 
 - `ModelsTest` — byte/count formatting, sorting, folders-first, path/breadcrumb helpers,
   file-kind detection and location-key round trips
-- `ThemeCatalogTest` — six unique themes, nine accents, fallback, corner styles, chamfered
-  Cyberpunk shapes, ambient effects and row layouts
-- `ThemeContrastTest` — primary, secondary, and muted text contrast across every theme surface
+- `ClayDesignSystemTest` — cohesive clay palette and rounded shape scale
+- `ThemeContrastTest` — clay text, accent, and destructive-control contrast across every surface
 - `RootShellTest` — toybox/SELinux listing parsing, symlinks, hidden files, permission bits and
   garbage-line rejection
 - `FileCryptoTest` — known SHA-256 vector, encrypt/decrypt round trip, wrong-password rejection,
@@ -216,6 +210,8 @@ app/src/main/java/com/anatej/filemanager/
   stable SSH host-key fingerprints
 - `SearchFiltersTest` — type/date/size constraints and filter toggling
 - `SearchEngineTest` — nested filename search, content snippets, filters, and result caps
+- `OperationProgressTest` — item/byte progress fractions and unknown-size handling
+- `FileOpsMergeTest` — safe folder-merge naming for files, folders, and type changes
 
 One instrumented Compose test (`SmokeUiTest`) verifies that the themed Material 3 tree renders on
 a device/emulator. Run both with:
@@ -227,7 +223,7 @@ a device/emulator. Run both with:
 
 ## Status
 
-**1.1.0 is build- and unit-test verified, with initial-device verification of the original UI.**
+**1.2.0 is build- and unit-test verified. The claymorphism redesign and dark mode are included in this release.**
 The UI/UX overhaul is built and tested but still needs a fresh device pass. The debug APK was installed on the
 CPH2841 (Android 17, package `com.anatej.filemanager.debug`). Runtime checks completed:
 launch, All files access, internal-storage listing, friendly volume title/breadcrumb, the

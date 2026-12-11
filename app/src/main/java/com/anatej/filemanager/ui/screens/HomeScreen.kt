@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +67,7 @@ import com.anatej.filemanager.core.SearchScope
 import com.anatej.filemanager.core.Volume
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejCard
+import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.SectionLabel
@@ -73,7 +75,7 @@ import com.anatej.filemanager.ui.StorageBar
 import com.anatej.filemanager.ui.Wordmark
 import com.anatej.filemanager.ui.formatShortDate
 import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.LocalAnatejSpec
+import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.Mint
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Rose
@@ -86,11 +88,10 @@ import com.anatej.filemanager.ui.theme.TextSecondary
 @Composable
 fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     val host = LocalHostActions.current
-    val spec = LocalAnatejSpec.current
     val configuration = LocalConfiguration.current
+    val reducedMotion = LocalClayReducedMotion.current
     val columns = if (configuration.screenWidthDp >= 600) 8 else 4
     val primaryVolume = vm.volumes.firstOrNull()
-    val extraVolumes = vm.volumes.drop(1)
     val categories = listOf(
         Category("Images", Icons.Outlined.Image, Color(0xFFF48FB1)) { vm.openCategory("Images", EntryKind.IMAGE) },
         Category("Videos", Icons.Outlined.Movie, Color(0xFFB39DDB)) { vm.openCategory("Videos", EntryKind.VIDEO) },
@@ -104,7 +105,7 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 40.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
@@ -115,12 +116,14 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(SurfaceRaised.copy(alpha = 0.72f)).border(1.dp, OutlineSoft, MaterialTheme.shapes.large).clickable { vm.openSearch(SearchScope.ALL_VOLUMES) }.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Search, null, tint = Gold, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Search your files", color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
-                    Text("Names or content, across every volume", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+            ClayCard(onClick = { vm.openSearch(SearchScope.ALL_VOLUMES) }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Search, null, tint = Gold, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Search your files", color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
+                        Text("Names or content, across every volume", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -139,21 +142,7 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 }
             }
         }
-        item { StorageOverview(primaryVolume, vm.volumes.size) { primaryVolume?.let { vm.openLocation(it.location) } ?: vm.onSettings() } }
-
-        vm.primary.location?.let { location ->
-            item {
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Surface.copy(alpha = 0.55f)).clickable { vm.openLocation(location) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.FolderOpen, null, tint = Gold, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Continue browsing", color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                        Text(vm.locationTitle(location), color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = TextMuted)
-                }
-            }
-        }
+        item { StorageOverview(vm.volumes) { volume -> vm.openLocation(volume.location) } }
 
         if (vm.bookmarks.isNotEmpty() || vm.cloudFolders.isNotEmpty()) {
             item {
@@ -179,7 +168,11 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 }
                 Spacer(Modifier.height(5.dp))
             }
-            items(vm.homeRecents.take(4), key = { it.location.key }) { entry -> RecentFileRow(entry) { vm.openEntry(entry) } }
+            items(vm.homeRecents.take(4), key = { it.location.key }) { entry ->
+                Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
+                    RecentFileRow(entry) { vm.openEntry(entry) }
+                }
+            }
         }
 
         item {
@@ -193,43 +186,8 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             }
         }
 
-        if (extraVolumes.isNotEmpty()) {
-            item {
-                SectionLabel("Other storage")
-                Spacer(Modifier.height(5.dp))
-                extraVolumes.forEach { volume ->
-                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { vm.openLocation(volume.location) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Storage, null, tint = Gold, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
-                            Text(formatBytes(volume.freeBytes) + " free", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (volume.removable) Text("SD", color = Gold, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-
         item {
-            SectionLabel("Tools")
-            Spacer(Modifier.height(8.dp))
-            val tools = listOf(
-                Tool("Analyzer", Icons.Outlined.BarChart) { vm.analyze(Location.Local(android.os.Environment.getExternalStorageDirectory().absolutePath)) },
-                Tool("Recycle bin", Icons.Outlined.Delete, Rose) { vm.loadTrash() },
-                Tool("Remote", Icons.Outlined.Cloud) { vm.loadRemoteProfiles() },
-                Tool("Operations", Icons.Outlined.History) { vm.onOperations() },
-                Tool("Applications", Icons.Outlined.Android) { vm.loadApps() },
-                Tool("Add cloud / SD", Icons.Outlined.Add) { host.pickCloudFolder() },
-            )
-            tools.chunked(2).forEach { rowTools ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                    rowTools.forEach { tool -> ToolTile(tool, Modifier.weight(1f)) }
-                }
-            }
-        }
-        item {
-            Text(spec.name + " · " + spec.homeLayout.label, color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+            Text("Private. Offline. Yours.", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -238,39 +196,67 @@ private data class Category(val label: String, val icon: ImageVector, val tint: 
 private data class Tool(val label: String, val icon: ImageVector, val tint: Color? = null, val onClick: () -> Unit)
 
 @Composable
-private fun StorageOverview(volume: Volume?, volumeCount: Int, onOpen: () -> Unit) {
-    AnatejCard(onClick = onOpen, contentPadding = PaddingValues(18.dp)) {
+private fun StorageOverview(volumes: List<Volume>, onOpen: (Volume) -> Unit) {
+    val volume = volumes.firstOrNull()
+    AnatejCard(
+        onClick = if (volume != null) ({ onOpen(volume) }) else null,
+        contentPadding = PaddingValues(20.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Gold.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.FolderOpen, null, tint = Gold, modifier = Modifier.size(23.dp))
+            Box(Modifier.size(52.dp).clip(CircleShape).background(Gold.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.FolderOpen, null, tint = Gold, modifier = Modifier.size(25.dp))
             }
-            Spacer(Modifier.width(13.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(volume?.name ?: "Storage", color = TextPrimary, style = MaterialTheme.typography.titleMedium)
-                Text(if (volume != null) formatBytes(volume.usedBytes) + " used · " + formatBytes(volume.freeBytes) + " free" else "Grant access to read storage", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(volume?.name ?: "Storage", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (volume != null) formatBytes(volume.usedBytes) + " used · " + formatBytes(volume.freeBytes) + " free"
+                    else "Grant access to read storage",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
-            if (volumeCount > 1) Text(volumeCount.toString(), color = Gold, style = MaterialTheme.typography.labelSmall)
         }
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(16.dp))
         StorageBar(volume?.usedFraction ?: 0f)
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Row {
-            Text(if (volume != null) ((volume.usedFraction * 100).toInt()).toString() + "% used" else "No volume", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+            Text(
+                if (volume != null) ((volume.usedFraction * 100).toInt()).toString() + "% used" else "No volume",
+                color = TextSecondary,
+                style = MaterialTheme.typography.labelMedium,
+            )
             Spacer(Modifier.weight(1f))
-            Text("OPEN", color = Gold, style = MaterialTheme.typography.labelSmall)
+            Text("Tap to open", color = Gold, style = MaterialTheme.typography.labelMedium)
+        }
+        if (volumes.size > 1) {
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(volumes, key = { it.location.key }) { item ->
+                    Row(
+                        Modifier.clip(MaterialTheme.shapes.large).background(SurfaceRaised).clickable { onOpen(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Storage, null, tint = Gold, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(item.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun CategoryTile(category: Category, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxWidth().height(92.dp).clip(MaterialTheme.shapes.medium).background(Surface.copy(alpha = 0.72f)).border(1.dp, OutlineSoft.copy(alpha = 0.6f), MaterialTheme.shapes.medium).clickable(onClick = category.onClick).padding(11.dp),
-        verticalArrangement = Arrangement.Center,
+    ClayCard(
+        onClick = category.onClick,
+        modifier = modifier.fillMaxWidth().heightIn(min = 92.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
-        Icon(category.icon, null, tint = category.tint, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(category.label, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(category.icon, null, tint = category.tint, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(9.dp))
+        Text(category.label, color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

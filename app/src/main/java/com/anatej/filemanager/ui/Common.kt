@@ -56,23 +56,26 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.anatej.filemanager.ui.theme.AnatejAmbientLayer
-import com.anatej.filemanager.ui.theme.AnatejBorderWidth
-import com.anatej.filemanager.ui.theme.CornerStyle
 import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.GoldBright
-import com.anatej.filemanager.ui.theme.LocalAnatejPalette
-import com.anatej.filemanager.ui.theme.LocalAnatejSpec
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.Mint
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Rose
 import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
+import com.anatej.filemanager.ui.theme.SurfaceSoft
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
+import com.anatej.filemanager.ui.ClayButton
+import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayDialog
+import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayTextField
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,14 +85,14 @@ fun AnatejSurface(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val palette = LocalAnatejPalette.current
+    val palette = LocalClayPalette.current
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
                 drawRect(
                     Brush.verticalGradient(
-                        listOf(palette.ink, palette.night, palette.night),
+                        listOf(palette.background, palette.surface, palette.surface),
                     ),
                 )
                 drawCircle(
@@ -106,19 +109,24 @@ fun AnatejSurface(
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            palette.secondary.copy(alpha = 0.05f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width, size.height * 0.95f),
-                        radius = size.width * 0.9f,
+                        colors = listOf(palette.secondary.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.05f, size.height * 0.22f),
+                        radius = size.width * 0.75f,
                     ),
-                    radius = size.width * 0.9f,
-                    center = Offset(size.width, size.height * 0.95f),
+                    radius = size.width * 0.75f,
+                    center = Offset(size.width * 0.05f, size.height * 0.22f),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.tertiary.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 1.05f, size.height * 0.88f),
+                        radius = size.width * 0.85f,
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 1.05f, size.height * 0.88f),
                 )
             },
     ) {
-        AnatejAmbientLayer(modifier = Modifier.fillMaxSize())
         content()
     }
 }
@@ -128,6 +136,7 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
     val badgeShape = MaterialTheme.shapes.small
     val gold = Gold
     val goldBright = GoldBright
+    val cutout = LocalClayPalette.current.onAccent
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Box(
             modifier = Modifier
@@ -158,7 +167,7 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
                     lineTo(w * 0.50f, h * 0.58f)
                     close()
                 }
-                drawPath(left, Color(0xFF121A23))
+                drawPath(left, cutout)
                 val right = Path().apply {
                     moveTo(w * 0.50f, h * 0.38f)
                     lineTo(w * 0.66f, h * 0.74f)
@@ -166,7 +175,7 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
                     lineTo(w * 0.50f, h * 0.58f)
                     close()
                 }
-                drawPath(right, Color(0xFF121A23))
+                drawPath(right, cutout)
                 drawPath(
                     Path().apply {
                         moveTo(w * 0.44f, h * 0.61f)
@@ -175,7 +184,7 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
                         lineTo(w * 0.47f, h * 0.68f)
                         close()
                     },
-                    Color(0xFF121A23),
+                    cutout,
                 )
             }
         }
@@ -203,39 +212,14 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    val themeId = LocalAnatejSpec.current.id
-    val body = text.uppercase(Locale.getDefault())
-    when (themeId) {
-        "MATRIX" -> Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-            Text("> ", style = MaterialTheme.typography.labelSmall, color = Gold)
-            Text(body, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-            Text("_", style = MaterialTheme.typography.labelSmall, color = Gold)
-        }
-
-        "CYBERPUNK" -> Text(
-            text = "// $body",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            modifier = modifier,
-        )
-
-        "AMBER" -> Text(
-            text = "[ $body ]",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            modifier = modifier,
-        )
-
-        else -> Text(
-            text = body,
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            modifier = modifier,
-        )
-    }
+    Text(
+        text = text.uppercase(Locale.getDefault()),
+        style = MaterialTheme.typography.labelSmall,
+        color = TextMuted,
+        modifier = modifier,
+    )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AnatejCard(
     modifier: Modifier = Modifier,
@@ -244,77 +228,13 @@ fun AnatejCard(
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val palette = LocalAnatejPalette.current
-    val spec = LocalAnatejSpec.current
-    val shape = MaterialTheme.shapes.large
-    val terminal = spec.cornerStyle == CornerStyle.TERMINAL
-    val chamfered = spec.cornerStyle == CornerStyle.CUT
-    val obsidian = spec.id == "OBSIDIAN"
-    val borderBrush: Brush = when {
-        obsidian -> Brush.linearGradient(
-            listOf(
-                palette.accentBright.copy(alpha = 0.65f),
-                palette.outline,
-                palette.accentDeep.copy(alpha = 0.45f),
-            ),
-        )
-
-        chamfered -> Brush.linearGradient(listOf(palette.accent, palette.secondary))
-        else -> SolidColor(OutlineSoft.copy(alpha = 0.75f))
-    }
-    var base = modifier
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(Surface.copy(alpha = 0.95f), Surface.copy(alpha = 0.72f)),
-            ),
-        )
-        .drawWithContent {
-            drawContent()
-            if (terminal) {
-                val step = 4.dp.toPx()
-                var y = step
-                while (y < size.height) {
-                    drawLine(
-                        color = palette.accent.copy(alpha = 0.035f),
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 1f,
-                    )
-                    y += step
-                }
-                val arm = 10.dp.toPx()
-                val inset = 5.dp.toPx()
-                val stroke = 2.dp.toPx()
-                val tick = palette.accent.copy(alpha = 0.7f)
-                val right = size.width - inset
-                val bottom = size.height - inset
-                drawLine(tick, Offset(inset, inset), Offset(inset + arm, inset), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(inset, inset), Offset(inset, inset + arm), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(right, inset), Offset(right - arm, inset), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(right, inset), Offset(right, inset + arm), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(inset, bottom), Offset(inset + arm, bottom), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(inset, bottom), Offset(inset, bottom - arm), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(right, bottom), Offset(right - arm, bottom), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(right, bottom), Offset(right, bottom - arm), stroke, StrokeCap.Square)
-            }
-            if (chamfered) {
-                val arm = 14.dp.toPx()
-                val inset = 8.dp.toPx()
-                val stroke = 1.5.dp.toPx()
-                val tick = palette.secondary.copy(alpha = 0.75f)
-                drawLine(tick, Offset(size.width - inset - arm, inset), Offset(size.width - inset, inset), stroke, StrokeCap.Square)
-                drawLine(tick, Offset(size.width - inset, inset), Offset(size.width - inset, inset + arm), stroke, StrokeCap.Square)
-            }
-        }
-        .border(width = AnatejBorderWidth, brush = borderBrush, shape = shape)
-    if (onClick != null || onLongClick != null) {
-        base = base.combinedClickable(
-            onClick = { onClick?.invoke() },
-            onLongClick = onLongClick,
-        )
-    }
-    Column(modifier = base.padding(contentPadding), content = content)
+    ClayCard(
+        modifier = modifier,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 @Composable
@@ -334,26 +254,21 @@ fun AnatejTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    OutlinedTextField(
+    ClayTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it, color = TextMuted) } },
-        leadingIcon = leadingIcon?.let {
-            { Icon(it, contentDescription = null, tint = TextMuted) }
-        },
-        trailingIcon = trailing,
+        modifier = modifier,
+        label = label,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailing = trailing,
+        keyboardType = keyboardType,
+        imeAction = imeAction,
         singleLine = singleLine,
         minLines = minLines,
-        maxLines = if (singleLine) 1 else 8,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        shape = MaterialTheme.shapes.medium,
+        enabled = enabled,
         visualTransformation = visualTransformation,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
-        colors = anatejTextFieldColors(),
     )
 }
 
@@ -380,23 +295,7 @@ fun PrimaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Gold,
-            contentColor = LocalAnatejPalette.current.onAccent,
-            disabledContainerColor = Gold.copy(alpha = 0.28f),
-        ),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge)
-    }
+    ClayButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, icon = icon)
 }
 
 @Composable
@@ -407,13 +306,7 @@ fun GhostButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp), tint = Gold)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(text, color = Gold, style = MaterialTheme.typography.labelLarge)
-    }
+    ClayButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, icon = icon, tonal = true)
 }
 
 @Composable
@@ -425,20 +318,14 @@ fun AnatejConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ClayDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.large,
-        title = { Text(title, color = TextPrimary) },
-        text = { Text(message, color = TextSecondary) },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(confirmLabel, color = if (destructive) Rose else Gold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) }
-        },
+        title = title,
+        message = message,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        dismissLabel = "Cancel",
+        destructive = destructive,
     )
 }
 
@@ -455,12 +342,14 @@ fun AnatejInputDialog(
     onDismiss: () -> Unit,
 ) {
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(
+    ClayDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.large,
-        title = { Text(title, color = TextPrimary) },
-        text = {
+        title = title,
+        confirmLabel = confirmLabel,
+        onConfirm = { onConfirm(value.trim()) },
+        dismissLabel = "Cancel",
+        confirmEnabled = allowEmpty || value.isNotBlank(),
+        content = {
             AnatejTextField(
                 value = value,
                 onValueChange = { value = it },
@@ -470,15 +359,6 @@ fun AnatejInputDialog(
                 imeAction = ImeAction.Done,
                 visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(value.trim()); onDismiss() },
-                enabled = allowEmpty || value.isNotBlank(),
-            ) { Text(confirmLabel, color = if (allowEmpty || value.isNotBlank()) Gold else TextMuted) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextMuted) }
         },
     )
 }
@@ -542,28 +422,15 @@ fun ThinDivider(modifier: Modifier = Modifier) {
 fun StorageBar(
     fraction: Float,
     modifier: Modifier = Modifier,
-    height: Int = 7,
-    track: Color = Surface.copy(alpha = 0.4f),
+    height: Int = 10,
+    track: Color = SurfaceSoft,
 ) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(height.dp)
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(track),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(height.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(GoldBright, Gold, LocalAnatejPalette.current.accentDeep),
-                    ),
-                ),
-        )
-    }
+    ClayProgressBar(
+        progress = fraction.coerceIn(0f, 1f),
+        modifier = modifier,
+        height = height.dp,
+        trackColor = track,
+    )
 }
 
 @Composable
@@ -573,6 +440,12 @@ fun ProgressDialog(
     detail: String,
     current: Int = 0,
     total: Int = 0,
+    bytesCopied: Long = 0L,
+    bytesTotal: Long = 0L,
+    fileBytesCopied: Long = 0L,
+    fileBytesTotal: Long = 0L,
+    bytesPerSecond: Long = 0L,
+    etaSeconds: Long? = null,
     onCancel: (() -> Unit)? = null,
 ) {
     AlertDialog(
@@ -582,7 +455,20 @@ fun ProgressDialog(
         title = { Text(title, color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (progress != null) {
+                if (bytesTotal > 0L) {
+                    Text(
+                        "Overall · " + com.anatej.filemanager.core.formatBytes(bytesCopied) + " of " +
+                            com.anatej.filemanager.core.formatBytes(bytesTotal) + " (" + ((bytesCopied * 100L) / bytesTotal) + "%)",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (bytesCopied.toFloat() / bytesTotal).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Gold,
+                        trackColor = Surface,
+                    )
+                } else if (progress != null) {
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth(),
@@ -596,9 +482,28 @@ fun ProgressDialog(
                         trackColor = Surface,
                     )
                 }
-                Text(detail, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text(detail, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (fileBytesTotal > 0L) {
+                    Text(
+                        "Current file · " + com.anatej.filemanager.core.formatBytes(fileBytesCopied) + " of " +
+                            com.anatej.filemanager.core.formatBytes(fileBytesTotal) + " (" + ((fileBytesCopied * 100L) / fileBytesTotal) + "%)",
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { (fileBytesCopied.toFloat() / fileBytesTotal).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Mint,
+                        trackColor = Surface,
+                    )
+                }
+                if (bytesPerSecond > 0L || etaSeconds != null) {
+                    val rate = if (bytesPerSecond > 0L) com.anatej.filemanager.core.formatBytes(bytesPerSecond) + "/s" else "Calculating…"
+                    val remaining = etaSeconds?.let(::formatEta) ?: "Calculating…"
+                    Text("$rate · $remaining remaining", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                }
                 if (total > 0) {
-                    Text("$current of $total", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text("$current of $total items", color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         },
@@ -608,6 +513,14 @@ fun ProgressDialog(
             }
         },
     )
+}
+
+private fun formatEta(seconds: Long): String {
+    if (seconds < 60L) return seconds.toString() + "s"
+    val minutes = seconds / 60L
+    val remaining = seconds % 60L
+    return if (minutes < 60L) minutes.toString() + "m " + remaining.toString() + "s"
+    else (minutes / 60L).toString() + "h " + (minutes % 60L).toString() + "m"
 }
 
 fun formatDate(millis: Long): String {

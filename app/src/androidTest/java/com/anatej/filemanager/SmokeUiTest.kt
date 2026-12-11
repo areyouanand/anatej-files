@@ -4,7 +4,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import com.anatej.filemanager.ui.theme.AnatejTheme
+import com.anatej.filemanager.ui.theme.AnatejClayTheme
+import com.anatej.filemanager.ui.theme.ClayPalette
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,10 +24,20 @@ class SmokeUiTest {
     @Test
     fun themedComposable_rendersOnDevice() {
         composeRule.setContent {
-            AnatejTheme(themeId = "OBSIDIAN", accentId = null, ambientMotion = "OFF") {
+            AnatejClayTheme(reducedMotion = true) {
                 Text("Anatej Files device test")
             }
         }
         composeRule.onNodeWithText("Anatej Files device test").assertIsDisplayed()
+    }
+
+    @Test
+    fun darkClayComposable_rendersOnDevice() {
+        composeRule.setContent {
+            AnatejClayTheme(palette = ClayPalette.Dark, reducedMotion = true) {
+                Text("Anatej Files dark device test")
+            }
+        }
+        composeRule.onNodeWithText("Anatej Files dark device test").assertIsDisplayed()
     }
 }

@@ -1,10 +1,6 @@
 package com.anatej.filemanager.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,93 +22,90 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.formatBytes
+import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayChip
+import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.LoadingLine
-import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 
 @Composable
 fun CollectionScreen(vm: FileManagerViewModel) {
     val collection = vm.collection
-    val grid = collection.title == "Images" || collection.title == "Videos"
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { vm.onBrowser() }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
-            }
+    val palette = LocalClayPalette.current
+    var sortMode by remember { mutableIntStateOf(0) }
+    val mediaGrid = collection.entries.firstOrNull()?.kind in setOf(EntryKind.IMAGE, EntryKind.VIDEO)
+    val sorted = remember(collection.entries, sortMode) {
+        when (sortMode) {
+            1 -> collection.entries.sortedByDescending { it.lastModified }
+            2 -> collection.entries.sortedByDescending { it.size }
+            else -> collection.entries.sortedBy { it.name.lowercase() }
+        }
+    }
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(collection.title, color = TextPrimary, style = MaterialTheme.typography.titleLarge)
+                Text("Library", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "${collection.entries.size} item(s)",
-                    color = TextMuted,
-                    style = MaterialTheme.typography.labelSmall,
+                    collection.title + " · " + collection.entries.size + " items · " + formatBytes(collection.entries.sumOf { it.size }),
+                    color = palette.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
                 )
             }
-            Icon(
-                if (grid) Icons.Outlined.Image else Icons.Outlined.FolderOpen,
-                contentDescription = null,
-                tint = Gold,
-                modifier = Modifier.size(20.dp),
+            ClayChip(
+                label = listOf("Name", "Date", "Size")[sortMode],
+                selected = false,
+                onClick = { sortMode = (sortMode + 1) % 3 },
+                leadingIcon = Icons.AutoMirrored.Outlined.Sort,
             )
         }
-
         when {
             collection.loading -> LoadingLine("Collecting files…")
             collection.entries.isEmpty() -> EmptyState(
-                icon = Icons.Outlined.FolderOpen,
-                title = "Nothing here yet",
-                message = "Files of this type will appear once the system has indexed them.",
+                Icons.Outlined.FolderOpen,
+                "Nothing here yet",
+                "Files of this type will appear once the system has indexed them.",
             )
-            grid -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+            mediaGrid -> LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(12.dp, 6.dp, 32.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(collection.entries, key = { it.location.key }) { entry ->
-                    CollectionTile(entry) {
-                        if (entry.isDirectory) vm.openLocation(entry.location) else vm.openEntry(entry)
-                    }
-                }
+                items(sorted, key = { it.location.key }) { entry -> CollectionTile(entry) { vm.openEntry(entry) } }
             }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(12.dp, 6.dp, 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(collection.entries, key = { it.location.key }) { entry ->
-                    CollectionRow(entry) {
-                        if (entry.isDirectory) vm.openLocation(entry.location) else vm.openEntry(entry)
-                    }
-                }
+                items(sorted, key = { it.location.key }) { entry -> CollectionRow(entry) { vm.openEntry(entry) } }
             }
         }
     }
@@ -119,64 +113,27 @@ fun CollectionScreen(vm: FileManagerViewModel) {
 
 @Composable
 private fun CollectionTile(entry: FileEntry, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(Surface.copy(alpha = 0.55f))
-            .border(1.dp, OutlineSoft.copy(alpha = 0.5f), MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-    ) {
-        FileGlyph(entry, 58.dp)
-        Spacer(Modifier.height(9.dp))
-        Text(
-            entry.name,
-            color = TextPrimary,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            if (entry.isDirectory) "Folder" else formatBytes(entry.size),
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
-        )
+    val palette = LocalClayPalette.current
+    ClayCard(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp), contentPadding = PaddingValues(12.dp)) {
+        FileGlyph(entry, 64.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(entry.name, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(if (entry.isDirectory) "Folder" else formatBytes(entry.size), color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable
 private fun CollectionRow(entry: FileEntry, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FileGlyph(entry, 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                entry.name,
-                color = TextPrimary,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                entry.location.key.substringAfter(':').trimStart('/'),
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val palette = LocalClayPalette.current
+    ClayCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FileGlyph(entry, 42.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(entry.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(entry.location.key.substringAfter(':').trimStart('/'), color = palette.textMuted, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(if (entry.isDirectory) "Folder" else formatBytes(entry.size), color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
         }
-        Text(
-            if (entry.isDirectory) "FOLDER" else formatBytes(entry.size),
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
-        )
     }
 }

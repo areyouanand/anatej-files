@@ -1,10 +1,10 @@
-# Handoff — Anatej Files 1.1.0
+# Handoff — Anatej Files 1.2.0
 
-**Date:** 2026-12-10
+**Date:** 2026-12-11
 **Workspace:** `F:\AI stuff\Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
 **License:** GPL-3.0
-**Status:** debug + release builds green, 47 JVM tests green. The debug build was installed and
+**Status:** debug + release builds green, 46 JVM tests green. The debug build was installed and
 launched on the CPH2841 (Android 17). The phone was taken away before the final UI pass could be
 installed and re-checked on hardware.
 
@@ -23,12 +23,28 @@ The working tree now includes a broad usability pass:
 
 The overhaul has not yet been installed and exercised on hardware.
 
+### Claymorphism redesign
+
+- Removed the six legacy themes, accent picker, theme-specific row layouts, and animated ambient canvases.
+- Added the clay palette, typography, shapes, motion tokens, shared clay components, and a custom floating bottom bar.
+- Reworked Home, Browser, Search, Settings, Operations, Library, Analyzer, Trash, Apps, About, drawer, and viewers around the shared clay system.
+- Added a non-blocking task tray with detailed byte progress, speed, ETA, cancellation, and history.
+- Added reduced-motion-aware transitions/list entrances, contrast tests, and large-font/touch-target improvements.
+- Added a persistent System / Light / Dark theme setting with a matching dark clay palette, dynamic system bars, and a dark launch theme.
+
+### Post-release safety and navigation pass
+
+- Copy/move conflicts now support Keep both, Replace, Skip, and Merge folders. Merge reuses directories and keeps conflicting files as separate copies.
+- Rename checks for existing names and offers Keep both, Replace, or Skip. Batch rename generates collision-safe names.
+- Copy/move progress now includes current-file bytes, overall bytes when known, transfer speed, ETA, and item count. Operations history records transferred byte totals.
+- Back navigation now returns to the previous screen instead of always jumping to the browser/app folder.
+- Remote storage was removed from the Home tools and navigation drawer.
+
 ## 1. What this is
 
-A Kotlin + Jetpack Compose file manager (minSdk 28, compile/target 36) with the six Anatej Wallet
-themes and nine accent gradients. It covers local storage, SAF cloud folders, root browsing, FTP/
-FTPS, SFTP, SMB, WebDAV, archives, a recycle bin, storage analysis, app backups, viewers,
-checksums and password-based file encryption.
+A Kotlin + Jetpack Compose file manager (minSdk 28, compile/target 36) with a unified light
+claymorphism design system. It covers local storage, SAF cloud folders, root browsing, archives,
+a recycle bin, storage analysis, app backups, viewers, checksums, and password-based file encryption.
 
 ## 2. Device pass already completed (CPH2841, Android 17)
 
@@ -106,7 +122,7 @@ OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
 | Checksums + encryption | `core/FileCrypto.kt` |
 | Search / analyzer / media / apps | `SearchEngine.kt`, `StorageAnalyzer.kt`, `MediaRepository.kt`, `AppRepository.kt` |
 | Viewers | `ui/screens/ViewerScreens.kt` |
-| Six themes, accents, motion | `ui/theme/*` |
+| Claymorphism, motion, shared components | `ui/theme/*`, `ui/ClayComponents.kt`, `ui/ClayNavigation.kt` |
 | Home, settings, about, remote, trash, apps, analyzer, search | `ui/screens/*` |
 
 ## 5. Remaining device checklist
@@ -122,7 +138,7 @@ OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
    remote.
 8. Recycle bin: local + remote delete, restore, empty.
 9. Encryption: large file round trip, wrong password, cleanup.
-10. All six themes and accents; Animated/Static/Off motion; per-theme rows.
+10. Clay screens, bottom navigation, More sheet, task tray, large font, and reduced motion on hardware.
 11. Dual pane portrait/landscape, tab add/close, back stack.
 
 ## 6. Known limitations / security notes

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -71,12 +73,15 @@ import com.anatej.filemanager.core.SearchMatch
 import com.anatej.filemanager.core.SearchScope
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejTextField
+import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.LoadingLine
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.PrimaryButton
 import com.anatej.filemanager.ui.theme.Gold
+import com.anatej.filemanager.ui.theme.GoldDeep
+import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
@@ -106,12 +111,12 @@ fun SearchScreen(vm: FileManagerViewModel) {
         vm.search(query, content)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.clearSearch(); vm.onBrowser() }) {
+            IconButton(onClick = { vm.clearSearch(); vm.navigateBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = TextSecondary)
             }
             AnatejTextField(
@@ -219,7 +224,7 @@ fun SearchScreen(vm: FileManagerViewModel) {
 
 @Composable
 private fun RecentSearches(vm: FileManagerViewModel, onSearch: (String) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(all = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Search this folder, internal storage, or every connected volume.", color = TextSecondary, style = MaterialTheme.typography.bodyMedium) }
         if (vm.recentSearches.isNotEmpty()) {
             item { Text("RECENT SEARCHES", color = TextMuted, style = MaterialTheme.typography.labelSmall) }
@@ -238,6 +243,7 @@ private fun RecentSearches(vm: FileManagerViewModel, onSearch: (String) -> Unit)
 @Composable
 private fun SearchResults(vm: FileManagerViewModel, matches: List<SearchMatch>, query: String) {
     val groups = matches.groupBy { it.entry.kind }.toList().sortedBy { it.first.ordinal }
+    val reducedMotion = LocalClayReducedMotion.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 96.dp),
@@ -245,7 +251,11 @@ private fun SearchResults(vm: FileManagerViewModel, matches: List<SearchMatch>, 
     ) {
         groups.forEach { (kind, results) ->
             item(key = "header-" + kind.name) { Text(kind.label().uppercase(), color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)) }
-            items(results, key = { it.entry.location.key }) { match -> SearchResultRow(vm, match, query) }
+            items(results, key = { it.entry.location.key }) { match ->
+                Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
+                    SearchResultRow(vm, match, query)
+                }
+            }
         }
     }
 }
@@ -293,7 +303,7 @@ private fun HighlightedText(text: String, query: String, color: Color, style: an
     Text(
         buildAnnotatedString {
             append(text.substring(0, index))
-            withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.Bold)) { append(text.substring(index, index + query.length)) }
+            withStyle(SpanStyle(color = GoldDeep, fontWeight = FontWeight.Bold)) { append(text.substring(index, index + query.length)) }
             append(text.substring(index + query.length))
         },
         color = color,
@@ -305,12 +315,7 @@ private fun HighlightedText(text: String, query: String, color: Color, style: an
 
 @Composable
 private fun SearchToggle(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.clip(MaterialTheme.shapes.extraLarge)
-            .background(if (selected) Gold.copy(alpha = 0.14f) else Surface.copy(alpha = 0.5f))
-            .border(1.dp, if (selected) Gold else OutlineSoft, MaterialTheme.shapes.extraLarge)
-            .clickable(onClick = onClick).height(48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-    ) { Text(label, color = if (selected) Gold else TextMuted, style = MaterialTheme.typography.labelSmall) }
+    ClayChip(label = label, selected = selected, onClick = onClick)
 }
 
 private fun EntryKind.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }

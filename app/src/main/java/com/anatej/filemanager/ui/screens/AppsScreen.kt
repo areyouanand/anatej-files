@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,8 @@ import com.anatej.filemanager.core.AppEntry
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejTextField
+import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.LoadingLine
 import com.anatej.filemanager.ui.theme.Gold
@@ -66,12 +69,13 @@ import com.anatej.filemanager.ui.theme.TextSecondary
 fun AppsScreen(vm: FileManagerViewModel) {
     var query by remember { mutableStateOf("") }
     var showSystem by remember { mutableStateOf(false) }
-    val filtered = remember(vm.apps, query, showSystem) {
+    var sortBySize by remember { mutableStateOf(false) }
+    val filtered = remember(vm.apps, query, showSystem, sortBySize) {
         vm.apps.filter { app ->
             (showSystem || !app.system) &&
                 (query.isBlank() || app.label.contains(query, true) ||
                     app.packageName.contains(query, true))
-        }
+        }.sortedWith(if (sortBySize) compareByDescending<AppEntry> { it.size } else compareBy { it.label.lowercase() })
     }
 
     Column(
@@ -84,7 +88,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.onBrowser() }) {
+            IconButton(onClick = { vm.navigateBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
             }
             Column(Modifier.weight(1f)) {
@@ -114,7 +118,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
             Spacer(Modifier.width(8.dp))
             FilterPill("All apps", showSystem) { showSystem = true }
             Spacer(Modifier.weight(1f))
-            Text("APK backup", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+            FilterPill("Largest", sortBySize) { sortBySize = !sortBySize }
         }
 
         when {
@@ -139,21 +143,13 @@ fun AppsScreen(vm: FileManagerViewModel) {
 
 @Composable
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(if (selected) Gold.copy(alpha = 0.14f) else Surface.copy(alpha = 0.5f))
-            .border(1.dp, if (selected) Gold else OutlineSoft, MaterialTheme.shapes.extraLarge)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(label, color = if (selected) Gold else TextMuted, style = MaterialTheme.typography.labelSmall)
-    }
+    ClayChip(label = label, selected = selected, onClick = onClick)
 }
 
 @Composable
 private fun AppRow(vm: FileManagerViewModel, app: AppEntry) {
     var menu by remember { mutableStateOf(false) }
+    var confirmUninstall by remember { mutableStateOf(false) }
     val icon by produceState<ImageBitmap?>(null, app.packageName) {
         value = vm.appIcon(app, 96)
     }
@@ -203,7 +199,7 @@ private fun AppRow(vm: FileManagerViewModel, app: AppEntry) {
         }
         Text(formatBytes(app.size), color = TextMuted, style = MaterialTheme.typography.labelSmall)
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(30.dp)) {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.MoreVert, contentDescription = "Actions", tint = TextMuted, modifier = Modifier.size(17.dp))
             }
             DropdownMenu(
@@ -215,9 +211,19 @@ private fun AppRow(vm: FileManagerViewModel, app: AppEntry) {
                 AppMenuItem(Icons.AutoMirrored.Outlined.Launch, "Open") { menu = false; vm.launchApp(app) }
                 AppMenuItem(Icons.Outlined.Download, "Back up APK") { menu = false; vm.backupApp(app) }
                 AppMenuItem(Icons.Outlined.Info, "App info") { menu = false; vm.appInfo(app) }
-                AppMenuItem(Icons.Outlined.Delete, "Uninstall", danger = true) { menu = false; vm.uninstallApp(app) }
+                AppMenuItem(Icons.Outlined.Delete, "Uninstall", danger = true) { menu = false; confirmUninstall = true }
             }
         }
+    }
+    if (confirmUninstall) {
+        com.anatej.filemanager.ui.AnatejConfirmDialog(
+            title = "Uninstall " + app.label + "?",
+            message = "This removes the app from your device. App data may also be deleted.",
+            confirmLabel = "Uninstall",
+            destructive = true,
+            onConfirm = { vm.uninstallApp(app) },
+            onDismiss = { confirmUninstall = false },
+        )
     }
 }
 

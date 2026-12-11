@@ -32,6 +32,7 @@ import com.anatej.filemanager.core.RemoteProfile
 import com.anatej.filemanager.core.RemoteType
 import com.anatej.filemanager.core.RootShell
 import com.anatej.filemanager.core.RowDensity
+import com.anatej.filemanager.core.ThemeMode
 import com.anatej.filemanager.core.SearchEngine
 import com.anatej.filemanager.core.SearchFilters
 import com.anatej.filemanager.core.SearchMatch
@@ -49,7 +50,6 @@ import com.anatej.filemanager.core.normalizeRemotePath
 import com.anatej.filemanager.core.parentPath
 import com.anatej.filemanager.core.remoteChildPath
 import com.anatej.filemanager.core.remoteName
-import com.anatej.filemanager.ui.theme.MOTION_ANIMATED
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -96,6 +96,12 @@ data class OperationState(
     val current: Int = 0,
     val total: Int = 0,
     val cancellable: Boolean = true,
+    val bytesCopied: Long = 0L,
+    val bytesTotal: Long = 0L,
+    val fileBytesCopied: Long = 0L,
+    val fileBytesTotal: Long = 0L,
+    val bytesPerSecond: Long = 0L,
+    val etaSeconds: Long? = null,
 )
 
 data class Inspected(
@@ -118,6 +124,8 @@ data class OperationRecord(
     val status: OperationStatus,
     val detail: String,
     val failures: List<String> = emptyList(),
+    val bytesCopied: Long = 0L,
+    val bytesTotal: Long = 0L,
 )
 
 data class SnackbarAction(
@@ -156,15 +164,6 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     val thumbnails = ThumbnailLoader(app)
 
-    // ------------------------------------------------------------- appearance
-
-    var themeId by mutableStateOf(prefs.themeId)
-        private set
-    var accentId by mutableStateOf(prefs.accentId)
-        private set
-    var ambientMotion by mutableStateOf(prefs.ambientMotion)
-        private set
-
     // --------------------------------------------------------------- browsing
 
     var screen by mutableStateOf<Screen>(Screen.Home)
@@ -182,6 +181,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     var showHidden by mutableStateOf(prefs.showHidden)
         private set
     var gridMode by mutableStateOf(prefs.gridMode)
+        private set
+    var themeMode by mutableStateOf(
+        runCatching { ThemeMode.valueOf(prefs.themeMode) }.getOrDefault(ThemeMode.SYSTEM),
+    )
         private set
     var rowDensity by mutableStateOf(
         runCatching { RowDensity.valueOf(prefs.rowDensity) }.getOrDefault(RowDensity.COMFORTABLE),
@@ -275,6 +278,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     private var searchJob: Job? = null
     private var activeOperationJob: Job? = null
     private val operationRetries = mutableMapOf<String, suspend () -> Unit>()
+    private val screenHistory = mutableListOf<Screen>()
 
     init {
         refreshVolumes()
@@ -306,23 +310,6 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    // ------------------------------------------------------------- appearance
-
-    fun setTheme(id: String) {
-        themeId = id
-        prefs.themeId = id
-    }
-
-    fun setAccent(id: String?) {
-        accentId = id
-        prefs.accentId = id
-    }
-
-    fun setMotion(value: String) {
-        ambientMotion = value
-        prefs.ambientMotion = value
-    }
-
     // -------------------------------------------------------------- navigation
 
     fun refreshStorageState() {
@@ -335,6 +322,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun onHome() {
+        screenHistory.clear()
         screen = Screen.Home
         loadHomeRecents()
     }
@@ -353,21 +341,35 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         screen = Screen.Browser
     }
 
-    fun onSettings() {
-        screen = Screen.Settings
-    }
+    fun onSettings() = showScreen(Screen.Settings)
 
-    fun onAbout() {
-        screen = Screen.About
-    }
+    fun onAbout() = showScreen(Screen.About)
 
     fun openSearch(scope: SearchScope = searchScope) {
         searchScope = scope
-        screen = Screen.Search
+        showScreen(Screen.Search)
     }
 
+    private fun showScreen(target: Screen) {
+        if (screen == target) return
+        screenHistory += screen
+        if (screenHistory.size > 30) screenHistory.removeAt(0)
+        screen = target
+    }
+
+    private fun popScreen(): Boolean {
+        val previous = screenHistory.removeLastOrNull() ?: return false
+        screen = previous
+        return true
+    }
+
+    fun navigateBack(): Boolean = onBack()
+
     fun openLocation(location: Location, secondaryPane: Boolean = false, addHistory: Boolean = true) {
-        if (!secondaryPane) screen = Screen.Browser
+        if (!secondaryPane) {
+            if (screen is Screen.Home || screen is Screen.Browser) screen = Screen.Browser
+            else showScreen(Screen.Browser)
+        }
         loadPane(primaryPane = !secondaryPane, location, addHistory)
     }
 
@@ -376,7 +378,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         val parent = pane.location?.let(repo::parent)
         if (parent != null) {
             openLocation(parent, secondaryPane, addHistory = false)
-        } else {
+        } else if (!popScreen()) {
             screen = Screen.Home
         }
     }
@@ -399,7 +401,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     /** Returns true when the app handled back itself. */
     fun onBack(): Boolean {
         if (screen !is Screen.Home && screen !is Screen.Browser) {
-            screen = Screen.Browser
+            if (!popScreen()) screen = Screen.Home
             return true
         }
         if (screen is Screen.Browser) {
@@ -414,10 +416,9 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             if (primary.history.isNotEmpty()) {
                 return goBack()
             }
-            if (screen is Screen.Browser) {
-                screen = Screen.Home
-                return true
-            }
+            if (screenHistory.isNotEmpty()) return popScreen()
+            screen = Screen.Home
+            return true
         }
         return false
     }
@@ -567,17 +568,17 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         when {
             entry.kind == EntryKind.IMAGE -> {
                 val images = siblingImages(entry)
-                screen = Screen.ImageViewer(images, images.indexOfFirst { it.location.key == entry.location.key }.coerceAtLeast(0))
+                showScreen(Screen.ImageViewer(images, images.indexOfFirst { it.location.key == entry.location.key }.coerceAtLeast(0)))
             }
 
             entry.kind == EntryKind.VIDEO || entry.kind == EntryKind.AUDIO ->
-                screen = Screen.MediaPlayer(entry)
+                showScreen(Screen.MediaPlayer(entry))
 
             entry.kind == EntryKind.DOCUMENT && entry.extension == "pdf" ->
-                screen = Screen.PdfViewer(entry)
+                showScreen(Screen.PdfViewer(entry))
 
-            entry.kind == EntryKind.ARCHIVE -> screen = Screen.ArchiveViewer(entry)
-            entry.kind == EntryKind.TEXT -> screen = Screen.TextEditor(entry)
+            entry.kind == EntryKind.ARCHIVE -> showScreen(Screen.ArchiveViewer(entry))
+            entry.kind == EntryKind.TEXT -> showScreen(Screen.TextEditor(entry))
             entry.kind == EntryKind.APK -> install(entry)
             else -> openWith(entry)
         }
@@ -684,9 +685,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         messageAction = null
     }
 
-    fun onOperations() {
-        screen = Screen.Operations
-    }
+    fun onOperations() = showScreen(Screen.Operations)
 
     fun cancelOperation() {
         activeOperationJob?.cancel()
@@ -735,13 +734,20 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             var failures = emptyList<String>()
             try {
                 block()
-                recordOperation(state.id, OperationStatus.COMPLETED, operation?.detail ?: "Completed", failures)
+                recordOperation(
+                    state.id,
+                    OperationStatus.COMPLETED,
+                    operation?.detail ?: "Completed",
+                    failures,
+                    operation?.bytesCopied ?: 0L,
+                    operation?.bytesTotal ?: 0L,
+                )
             } catch (e: CancellationException) {
-                recordOperation(state.id, OperationStatus.CANCELLED, "Cancelled")
+                recordOperation(state.id, OperationStatus.CANCELLED, "Cancelled", bytesCopied = operation?.bytesCopied ?: 0L, bytesTotal = operation?.bytesTotal ?: 0L)
                 message = "Cancelled"
             } catch (e: Exception) {
                 failures = listOf(e.message ?: "Operation failed")
-                recordOperation(state.id, OperationStatus.FAILED, e.message ?: "Operation failed", failures)
+                recordOperation(state.id, OperationStatus.FAILED, e.message ?: "Operation failed", failures, operation?.bytesCopied ?: 0L, operation?.bytesTotal ?: 0L)
                 message = e.message ?: "Operation failed"
             } finally {
                 operation = null
@@ -755,9 +761,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         status: OperationStatus,
         detail: String,
         failures: List<String> = emptyList(),
+        bytesCopied: Long = 0L,
+        bytesTotal: Long = 0L,
     ) {
         operationHistory = operationHistory.map {
-            if (it.id == id) it.copy(status = status, detail = detail, failures = failures) else it
+            if (it.id == id) it.copy(status = status, detail = detail, failures = failures, bytesCopied = bytesCopied, bytesTotal = bytesTotal) else it
         }
     }
 
@@ -828,13 +836,39 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         secondaryPane: Boolean,
         conflictPolicy: ConflictPolicy,
     ) {
+        var lastUpdateNanos = 0L
+        var lastByteCount = 0L
+        var smoothedBytesPerSecond = 0.0
         val result = withContext(Dispatchers.IO) {
-            val progress: (com.anatej.filemanager.core.OperationProgress) -> Unit = { value ->
+            val progress: (com.anatej.filemanager.core.OperationProgress) -> Unit = progress@{ value ->
+                val now = System.nanoTime()
+                if (lastUpdateNanos > 0L && now - lastUpdateNanos < 100_000_000L && value.name.isNotEmpty()) {
+                    return@progress
+                }
+                val elapsedSeconds = if (lastUpdateNanos == 0L) 0.0 else (now - lastUpdateNanos) / 1_000_000_000.0
+                val byteDelta = (value.bytesCopied - lastByteCount).coerceAtLeast(0L)
+                if (elapsedSeconds > 0.0 && byteDelta > 0L) {
+                    val instant = byteDelta / elapsedSeconds
+                    smoothedBytesPerSecond = if (smoothedBytesPerSecond == 0.0) instant
+                    else smoothedBytesPerSecond * 0.65 + instant * 0.35
+                }
+                lastUpdateNanos = now
+                lastByteCount = value.bytesCopied
+                val speed = smoothedBytesPerSecond.toLong()
+                val eta = if (speed > 0L && value.bytesTotal > value.bytesCopied) {
+                    (value.bytesTotal - value.bytesCopied) / speed
+                } else null
                 operation = operation?.copy(
                     detail = value.name.ifBlank { "Finishing…" },
-                    progress = value.fraction,
+                    progress = value.byteFraction ?: value.fraction,
                     current = value.current,
                     total = value.total,
+                    bytesCopied = value.bytesCopied,
+                    bytesTotal = value.bytesTotal,
+                    fileBytesCopied = value.fileBytesCopied,
+                    fileBytesTotal = value.fileBytesTotal,
+                    bytesPerSecond = speed,
+                    etaSeconds = eta,
                 )
             }
             if (clip.move) ops.move(clip.entries, destination, progress, { _, _ -> conflictPolicy })
@@ -871,10 +905,44 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun rename(entry: FileEntry, newName: String, secondaryPane: Boolean = false) {
+    suspend fun hasRenameConflict(entry: FileEntry, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val parent = repo.parent(entry.location) ?: return@withContext false
+        repo.listUnfiltered(parent).any {
+            it.name.equals(newName, ignoreCase = true) && it.location.key != entry.location.key
+        }
+    }
+
+    fun rename(
+        entry: FileEntry,
+        newName: String,
+        secondaryPane: Boolean = false,
+        conflictPolicy: ConflictPolicy = ConflictPolicy.REPLACE,
+    ) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { repo.rename(entry, newName) }
-            message = if (ok) "Renamed" else "Could not rename"
+            var finalName = newName
+            val result = withContext(Dispatchers.IO) {
+                val parent = repo.parent(entry.location)
+                val existing = parent?.let { location ->
+                    repo.listUnfiltered(location).firstOrNull {
+                        it.name.equals(newName, ignoreCase = true) && it.location.key != entry.location.key
+                    }
+                }
+                when {
+                    existing == null -> repo.rename(entry, newName)
+                    conflictPolicy == ConflictPolicy.SKIP -> null
+                    conflictPolicy == ConflictPolicy.KEEP_BOTH -> {
+                        finalName = ops.uniqueName(parent, newName)
+                        repo.rename(entry, finalName)
+                    }
+                    conflictPolicy == ConflictPolicy.REPLACE -> repo.delete(existing) && repo.rename(entry, newName)
+                    else -> false
+                }
+            }
+            message = when {
+                result == null -> "Rename skipped"
+                result -> "Renamed to " + finalName
+                else -> "Could not rename"
+            }
             refreshPane(secondaryPane)
         }
     }
@@ -943,7 +1011,12 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     if (dot > 0 && extension.isNotEmpty() && !next.endsWith(".$extension")) {
                         next = "$next.$extension"
                     }
-                    if (repo.rename(entry, next)) count++ else failures += entry.name
+                    val parent = repo.parent(entry.location)
+                    val conflict = parent != null && repo.listUnfiltered(parent).any {
+                        it.name.equals(next, ignoreCase = true) && it.location.key != entry.location.key
+                    }
+                    val safeName = if (conflict) ops.uniqueName(parent, next) else next
+                    if (repo.rename(entry, safeName)) count++ else failures += entry.name
                 }
                 DeleteResult(count, failures)
             }
@@ -1281,7 +1354,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun loadRemoteProfiles() {
         remoteProfiles = prefs.remoteProfiles()
-        screen = Screen.Remote
+        showScreen(Screen.Remote)
     }
 
     fun saveRemoteProfile(profile: RemoteProfile) {
@@ -1364,6 +1437,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         prefs.gridMode = value
     }
 
+    fun updateThemeMode(value: ThemeMode) {
+        themeMode = value
+        prefs.themeMode = value.name
+    }
+
     fun updateRowDensity(value: RowDensity) {
         rowDensity = value
         prefs.rowDensity = value.name
@@ -1412,7 +1490,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // --------------------------------------------------------------- collections
 
     fun openCategory(title: String, kind: EntryKind?, recent: Boolean = false) {
-        screen = Screen.Collection
+        showScreen(Screen.Collection)
         collection = CollectionState(title, loading = true)
         viewModelScope.launch {
             val entries = withContext(Dispatchers.IO) {
@@ -1443,7 +1521,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // -------------------------------------------------------------------- apps
 
     fun loadApps() {
-        screen = Screen.Apps
+        showScreen(Screen.Apps)
         if (apps.isNotEmpty()) return
         appsLoading = true
         viewModelScope.launch {
@@ -1490,7 +1568,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         analyzerRoot = location
         analyzerRunning = true
         analyzer = null
-        screen = Screen.Analyzer
+        showScreen(Screen.Analyzer)
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
                 runCatching { StorageAnalyzer.analyze(File(local.path)) }.getOrNull()
@@ -1504,7 +1582,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------------- trash
 
     fun loadTrash() {
-        screen = Screen.Trash
+        showScreen(Screen.Trash)
         trashItems = trashStore.list().sortedByDescending { it.deletedAt }
     }
 
@@ -1587,7 +1665,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         searchRunning = true
-        screen = Screen.Search
+        showScreen(Screen.Search)
         searchJob = viewModelScope.launch {
             val matches = withContext(Dispatchers.IO) {
                 runCatching {

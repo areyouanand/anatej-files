@@ -2,22 +2,29 @@ package com.anatej.filemanager
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.anatej.filemanager.ui.theme.ThemeCatalog
+import com.anatej.filemanager.ui.theme.ClayPalette
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeContrastTest {
     @Test
-    fun readableTextMeetsContrastTargetsOnEveryThemeSurface() {
-        ThemeCatalog.specs.forEach { spec ->
-            val palette = spec.palette
-            listOf(palette.ink, palette.night, palette.surface, palette.surfaceRaised).forEach { background ->
-                val name = spec.name + " on " + background
-                assertTrue(name, contrast(palette.textPrimary, background) >= 4.5)
-                assertTrue(name, contrast(palette.textSecondary, background) >= 4.5)
-                // Muted text is reserved for supporting labels and metadata.
-                assertTrue(name, contrast(palette.textMuted, background) >= 3.0)
+    fun clayTextMeetsContrastTargetsOnEverySurface() {
+        listOf(ClayPalette.Light, ClayPalette.Dark).forEach { palette ->
+            listOf(palette.background, palette.surface, palette.surfaceRaised, palette.surfaceSoft).forEach { background ->
+                assertTrue(contrast(palette.textPrimary, background) >= 4.5)
+                assertTrue(contrast(palette.textSecondary, background) >= 4.5)
+                assertTrue(contrast(palette.textMuted, background) >= 3.0)
+                assertTrue(contrast(palette.accent, background) >= 4.5)
+                assertTrue(contrast(palette.danger, background) >= 4.5)
             }
+        }
+    }
+
+    @Test
+    fun accentAndDestructiveControlsHaveReadableLabels() {
+        listOf(ClayPalette.Light, ClayPalette.Dark).forEach { palette ->
+            assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5)
+            assertTrue(contrast(palette.onAccent, palette.danger) >= 4.5)
         }
     }
 

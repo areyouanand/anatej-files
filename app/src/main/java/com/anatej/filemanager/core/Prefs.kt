@@ -14,17 +14,9 @@ class Prefs(context: Context) : HostKeyStore {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("anatej.files.settings", Context.MODE_PRIVATE)
 
-    var themeId: String
-        get() = prefs.getString(KEY_THEME, ThemeDefaults.THEME) ?: ThemeDefaults.THEME
-        set(value) = prefs.edit().putString(KEY_THEME, value).apply()
-
-    var accentId: String?
-        get() = prefs.getString(KEY_ACCENT, ThemeDefaults.ACCENT)
-        set(value) = prefs.edit().putString(KEY_ACCENT, value).apply()
-
-    var ambientMotion: String
-        get() = prefs.getString(KEY_MOTION, ThemeDefaults.MOTION) ?: ThemeDefaults.MOTION
-        set(value) = prefs.edit().putString(KEY_MOTION, value).apply()
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
+        set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
 
     var showHidden: Boolean
         get() = prefs.getBoolean(KEY_HIDDEN, false)
@@ -308,9 +300,7 @@ class Prefs(context: Context) : HostKeyStore {
     private companion object {
         const val PASSWORD_PREFIX = "enc:"
         const val KEY_HOST_KEYS = "remote.hostKeys"
-        const val KEY_THEME = "appearance.theme"
-        const val KEY_ACCENT = "appearance.accent"
-        const val KEY_MOTION = "appearance.motion"
+        const val KEY_THEME_MODE = "appearance.themeMode"
         const val KEY_HIDDEN = "browser.hidden"
         const val KEY_THUMBNAILS = "browser.thumbnails"
         const val KEY_GRID = "browser.grid"
@@ -329,11 +319,4 @@ class Prefs(context: Context) : HostKeyStore {
         const val KEY_REMOTE = "remote.profiles"
         const val KEY_RECENT = "browser.recent"
     }
-}
-
-/** Defaults live here so the theme engine and preferences agree. */
-object ThemeDefaults {
-    const val THEME = "OBSIDIAN"
-    val ACCENT: String? = null
-    const val MOTION = "ANIMATED"
 }
