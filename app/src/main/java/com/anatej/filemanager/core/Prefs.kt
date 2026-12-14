@@ -18,6 +18,42 @@ class Prefs(context: Context) : HostKeyStore {
         get() = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
 
+    var clayAccent: String
+        get() = prefs.getString(KEY_CLAY_ACCENT, ClayAccent.LAVENDER.name) ?: ClayAccent.LAVENDER.name
+        set(value) = prefs.edit().putString(KEY_CLAY_ACCENT, value).apply()
+
+    var dynamicColor: Boolean
+        get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
+        set(value) = prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+
+    var amoledDark: Boolean
+        get() = prefs.getBoolean(KEY_AMOLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AMOLED, value).apply()
+
+    var highContrast: Boolean
+        get() = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
+        set(value) = prefs.edit().putBoolean(KEY_HIGH_CONTRAST, value).apply()
+
+    var shadowDepth: String
+        get() = prefs.getString(KEY_SHADOW_DEPTH, ShadowDepth.BALANCED.name) ?: ShadowDepth.BALANCED.name
+        set(value) = prefs.edit().putString(KEY_SHADOW_DEPTH, value).apply()
+
+    var scheduleStartHour: Int
+        get() = prefs.getInt(KEY_SCHEDULE_START, 22)
+        set(value) = prefs.edit().putInt(KEY_SCHEDULE_START, value.coerceIn(0, 23)).apply()
+
+    var scheduleEndHour: Int
+        get() = prefs.getInt(KEY_SCHEDULE_END, 7)
+        set(value) = prefs.edit().putInt(KEY_SCHEDULE_END, value.coerceIn(0, 23)).apply()
+
+    var operationHistoryJson: String?
+        get() = prefs.getString(KEY_OPERATION_HISTORY, null)
+        set(value) = prefs.edit().putString(KEY_OPERATION_HISTORY, value).apply()
+
+    var dragDropMove: Boolean
+        get() = prefs.getBoolean(KEY_DRAG_DROP_MOVE, true)
+        set(value) = prefs.edit().putBoolean(KEY_DRAG_DROP_MOVE, value).apply()
+
     var showHidden: Boolean
         get() = prefs.getBoolean(KEY_HIDDEN, false)
         set(value) = prefs.edit().putBoolean(KEY_HIDDEN, value).apply()
@@ -65,6 +101,14 @@ class Prefs(context: Context) : HostKeyStore {
     var lastLocationKey: String?
         get() = prefs.getString(KEY_LAST_LOCATION, null)
         set(value) = prefs.edit().putString(KEY_LAST_LOCATION, value).apply()
+
+    var lastLocationSecondKey: String?
+        get() = prefs.getString(KEY_LAST_LOCATION_SECOND, null)
+        set(value) = prefs.edit().putString(KEY_LAST_LOCATION_SECOND, value).apply()
+
+    var activePaneSecondary: Boolean
+        get() = prefs.getBoolean(KEY_ACTIVE_SECONDARY, false)
+        set(value) = prefs.edit().putBoolean(KEY_ACTIVE_SECONDARY, value).apply()
 
     fun sortSpec(): SortSpec = SortSpec(
         mode = runCatching { SortMode.valueOf(sortMode) }.getOrDefault(SortMode.NAME),
@@ -300,7 +344,16 @@ class Prefs(context: Context) : HostKeyStore {
     private companion object {
         const val PASSWORD_PREFIX = "enc:"
         const val KEY_HOST_KEYS = "remote.hostKeys"
+        const val KEY_OPERATION_HISTORY = "operations.history"
         const val KEY_THEME_MODE = "appearance.themeMode"
+        const val KEY_CLAY_ACCENT = "appearance.clayAccent"
+        const val KEY_DYNAMIC_COLOR = "appearance.dynamicColor"
+        const val KEY_AMOLED = "appearance.amoledDark"
+        const val KEY_HIGH_CONTRAST = "appearance.highContrast"
+        const val KEY_SHADOW_DEPTH = "appearance.shadowDepth"
+        const val KEY_SCHEDULE_START = "appearance.scheduleStartHour"
+        const val KEY_SCHEDULE_END = "appearance.scheduleEndHour"
+        const val KEY_DRAG_DROP_MOVE = "browser.dragDropMove"
         const val KEY_HIDDEN = "browser.hidden"
         const val KEY_THUMBNAILS = "browser.thumbnails"
         const val KEY_GRID = "browser.grid"
@@ -313,6 +366,8 @@ class Prefs(context: Context) : HostKeyStore {
         const val KEY_SORT_ASC = "browser.sortAscending"
         const val KEY_FOLDERS_FIRST = "browser.foldersFirst"
         const val KEY_LAST_LOCATION = "browser.lastLocation"
+        const val KEY_LAST_LOCATION_SECOND = "browser.lastLocation.second"
+        const val KEY_ACTIVE_SECONDARY = "browser.activeWindow.second"
         const val KEY_RECENT_SEARCHES = "search.recent"
         const val KEY_BOOKMARKS = "bookmarks.items"
         const val KEY_CLOUD = "cloud.folders"

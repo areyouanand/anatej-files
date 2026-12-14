@@ -41,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -95,6 +97,8 @@ fun ClayCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     shape: Shape = MaterialTheme.shapes.large,
     containerColor: Color = LocalClayPalette.current.surfaceRaised,
+    selected: Boolean = false,
+    elevation: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalClayPalette.current
@@ -109,13 +113,22 @@ fun ClayCard(
             scaleX = scale
             scaleY = scale
         }
-        .clayShadow(shape, spec.shadow)
+        .clayShadow(shape, elevation ?: spec.shadow)
         .clip(shape)
         .background(
-            Brush.verticalGradient(listOf(containerColor, palette.surface)),
+            Brush.verticalGradient(
+                listOf(
+                    if (selected) palette.accent.copy(alpha = 0.20f) else containerColor,
+                    palette.surface,
+                ),
+            ),
             shape,
         )
-        .border(spec.border, palette.outline.copy(alpha = 0.70f), shape)
+        .border(
+            if (selected) spec.border * 1.5f else spec.border,
+            if (selected) palette.accent.copy(alpha = 0.85f) else palette.outline.copy(alpha = 0.70f),
+            shape,
+        )
 
     if (onClick != null || onLongClick != null) {
         base = base
@@ -254,6 +267,46 @@ fun ClayIconButton(
             tint = tint,
             modifier = Modifier.size(24.dp),
         )
+    }
+}
+
+/** Floating clay action button with the same accent ramp as [ClayButton]. */
+@Composable
+fun ClayFab(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
+    val shape = RoundedCornerShape(16.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = rememberClayScale(pressed, 0.94f)
+    Box(
+        modifier = modifier
+            .size(62.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clayShadow(shape, 4.dp)
+            .clip(shape)
+            .background(palette.surfaceRaised, shape)
+            .border(spec.border, palette.outline.copy(alpha = 0.65f), shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = palette.accentDeep, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -470,13 +523,17 @@ fun ClayBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalClayPalette.current
+    // A light-tinted scrim washes the dark UI out and reduces contrast instead
+    // of dimming the content behind the sheet. Always dim with black.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = palette.surfaceRaised,
         contentColor = palette.textPrimary,
-        scrimColor = palette.textPrimary.copy(alpha = 0.32f),
+        scrimColor = Color.Black.copy(alpha = 0.50f),
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -579,22 +636,29 @@ private fun rememberClayScale(pressed: Boolean, pressedScale: Float): Float {
 }
 
 /** Two soft drop shadows plus a top-left light seam. */
+@Composable
 private fun Modifier.clayShadow(
     shape: Shape,
     elevation: Dp,
-): Modifier = drawBehind {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val shadowColor = Color(0xFF2B2333)
-    val depth = elevation.toPx()
+): Modifier {
+    val dark = LocalClayPalette.current.background.luminance() < 0.5f
+    val shadowColor = if (dark) Color.Black else Color(0xFF2B2333)
+    val nearAlpha = if (dark) 0.38f else 0.11f
+    val farAlpha = if (dark) 0.22f else 0.07f
+    val seamColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.60f)
+    return drawBehind {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val depth = elevation.toPx()
 
-    translate(left = 0f, top = depth * 0.50f) {
-        drawClayFill(outline, shadowColor.copy(alpha = 0.11f))
-    }
-    translate(left = 0f, top = depth * 0.18f) {
-        drawClayFill(outline, shadowColor.copy(alpha = 0.07f))
-    }
-    translate(left = -1.dp.toPx(), top = -1.dp.toPx()) {
-        drawClayStroke(outline, Color.White.copy(alpha = 0.60f), 1.dp.toPx())
+        translate(left = 0f, top = depth * 0.50f) {
+            drawClayFill(outline, shadowColor.copy(alpha = nearAlpha))
+        }
+        translate(left = 0f, top = depth * 0.18f) {
+            drawClayFill(outline, shadowColor.copy(alpha = farAlpha))
+        }
+        translate(left = -1.dp.toPx(), top = -1.dp.toPx()) {
+            drawClayStroke(outline, seamColor, 1.dp.toPx())
+        }
     }
 }
 

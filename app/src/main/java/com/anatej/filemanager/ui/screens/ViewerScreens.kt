@@ -1022,7 +1022,7 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
             ClayIconButton(
                 icon = Icons.Outlined.Archive,
                 contentDescription = "Extract",
-                onClick = { vm.extract(entry, password.ifBlank { null }) },
+                onClick = { vm.requestExtraction(entry, password.ifBlank { null }) },
                 tint = palette.accentDeep,
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
@@ -1091,7 +1091,7 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                                     )
                                     ClayButton(
                                         text = "Extract",
-                                        onClick = { vm.extract(entry, password.ifBlank { null }) },
+                                        onClick = { vm.requestExtraction(entry, password.ifBlank { null }) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }

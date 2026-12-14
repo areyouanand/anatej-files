@@ -140,6 +140,23 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
+    SCHEDULE("Schedule"),
+}
+
+enum class ClayAccent(val label: String) {
+    LAVENDER("Lavender"),
+    MINT("Mint"),
+    SKY("Sky"),
+    ROSE("Rose"),
+    AMBER("Amber"),
+    OCEAN("Ocean"),
+}
+
+enum class ShadowDepth(val label: String) {
+    FLAT("Flat"),
+    SOFT("Soft"),
+    BALANCED("Balanced"),
+    DEEP("Deep"),
 }
 
 enum class RowDensity(val label: String) {

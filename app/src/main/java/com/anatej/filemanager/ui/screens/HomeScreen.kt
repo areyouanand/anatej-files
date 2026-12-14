@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
@@ -56,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,12 +69,14 @@ import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.FileGlyph
+import com.anatej.filemanager.ui.fileTintForKind
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.StorageBar
 import com.anatej.filemanager.ui.Wordmark
 import com.anatej.filemanager.ui.formatShortDate
 import com.anatej.filemanager.ui.theme.Gold
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.Mint
 import com.anatej.filemanager.ui.theme.OutlineSoft
@@ -89,18 +91,28 @@ import com.anatej.filemanager.ui.theme.TextSecondary
 fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     val host = LocalHostActions.current
     val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
     val reducedMotion = LocalClayReducedMotion.current
-    val columns = if (configuration.screenWidthDp >= 600) 8 else 4
+    // Only wide tablets keep eight category tiles. Narrower screens use four
+    // wider tiles so accessibility font scaling cannot break labels mid-word;
+    // very large fonts on phones fall back to two columns.
+    val columns = when {
+        configuration.screenWidthDp >= 1000 && fontScale <= 1.4f -> 8
+        configuration.screenWidthDp >= 600 -> 4
+        fontScale > 1.15f -> 2
+        else -> 4
+    }
     val primaryVolume = vm.volumes.firstOrNull()
+    val palette = LocalClayPalette.current
     val categories = listOf(
-        Category("Images", Icons.Outlined.Image, Color(0xFFF48FB1)) { vm.openCategory("Images", EntryKind.IMAGE) },
-        Category("Videos", Icons.Outlined.Movie, Color(0xFFB39DDB)) { vm.openCategory("Videos", EntryKind.VIDEO) },
-        Category("Audio", Icons.Outlined.MusicNote, Color(0xFF4DD0E1)) { vm.openCategory("Audio", EntryKind.AUDIO) },
-        Category("Docs", Icons.Outlined.Description, Color(0xFFFFB74D)) { vm.openCategory("Documents", EntryKind.DOCUMENT) },
-        Category("Download", Icons.Outlined.Download, Gold) { vm.openDownloads() },
-        Category("Archives", Icons.Outlined.Archive, Color(0xFF9575CD)) { vm.openCategory("Archives", EntryKind.ARCHIVE) },
-        Category("Recent", Icons.Outlined.History, Mint) { vm.openCategory("Recent files", null, recent = true) },
-        Category("Apps", Icons.Outlined.Apps, Color(0xFF81C784)) { vm.loadApps() },
+        Category("Images", Icons.Outlined.Image, fileTintForKind(EntryKind.IMAGE)) { vm.openCategory("Images", EntryKind.IMAGE) },
+        Category("Videos", Icons.Outlined.Movie, fileTintForKind(EntryKind.VIDEO)) { vm.openCategory("Videos", EntryKind.VIDEO) },
+        Category("Audio", Icons.Outlined.MusicNote, fileTintForKind(EntryKind.AUDIO)) { vm.openCategory("Audio", EntryKind.AUDIO) },
+        Category("Docs", Icons.Outlined.Description, fileTintForKind(EntryKind.DOCUMENT)) { vm.openCategory("Documents", EntryKind.DOCUMENT) },
+        Category("Download", Icons.Outlined.Download, palette.accentDeep) { vm.openDownloads() },
+        Category("Archives", Icons.Outlined.Archive, fileTintForKind(EntryKind.ARCHIVE)) { vm.openCategory("Archives", EntryKind.ARCHIVE) },
+        Category("Recent", Icons.Outlined.History, palette.secondary) { vm.openCategory("Recent files", null, recent = true) },
+        Category("Apps", Icons.Outlined.Apps, fileTintForKind(EntryKind.APK)) { vm.loadApps() },
     )
 
     LazyColumn(
@@ -112,19 +124,6 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenDrawer) { Icon(Icons.Outlined.Menu, "Menu", tint = TextSecondary) }
                 Wordmark(modifier = Modifier.weight(1f), compact = true)
-                IconButton(onClick = vm::onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = TextSecondary) }
-            }
-        }
-        item {
-            ClayCard(onClick = { vm.openSearch(SearchScope.ALL_VOLUMES) }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Search, null, tint = Gold, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Search your files", color = TextPrimary, style = MaterialTheme.typography.bodyLarge)
-                        Text("Names or content, across every volume", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
             }
         }
         if (!vm.storageGranted) {
@@ -262,28 +261,36 @@ private fun CategoryTile(category: Category, modifier: Modifier = Modifier) {
 
 @Composable
 private fun PlaceChip(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.width(210.dp).clip(MaterialTheme.shapes.medium).background(SurfaceRaised.copy(alpha = 0.65f)).border(1.dp, OutlineSoft.copy(alpha = 0.6f), MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ClayCard(
+        onClick = onClick,
+        modifier = Modifier.width(210.dp),
+        contentPadding = PaddingValues(12.dp),
+        elevation = 6.dp,
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Gold, modifier = Modifier.size(21.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        }
     }
 }
 
 @Composable
 private fun ToolTile(tool: Tool, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Surface.copy(alpha = 0.6f)).clickable(onClick = tool.onClick).padding(13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ClayCard(
+        onClick = tool.onClick,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(13.dp),
+        elevation = 6.dp,
     ) {
-        Icon(tool.icon, null, tint = tool.tint ?: Gold, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(tool.label, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(tool.icon, null, tint = tool.tint ?: Gold, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(tool.label, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

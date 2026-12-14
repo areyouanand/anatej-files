@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.StatFs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,12 +19,24 @@ import androidx.lifecycle.viewModelScope
 import com.anatej.filemanager.core.AnalyzerReport
 import com.anatej.filemanager.core.AppEntry
 import com.anatej.filemanager.core.AppRepository
+import com.anatej.filemanager.core.ArchiveEntry
+import com.anatej.filemanager.core.ArchiveListing
 import com.anatej.filemanager.core.ArchiveManager
+import com.anatej.filemanager.core.ArchiveSpacePlanner
+import com.anatej.filemanager.core.ClayAccent
 import com.anatej.filemanager.core.ConflictPolicy
+import com.anatej.filemanager.core.DuplicateDetector
+import com.anatej.filemanager.core.DuplicateGroup
+import com.anatej.filemanager.core.EmptyFolderFinder
+import com.anatej.filemanager.core.LargeFileFinder
+import com.anatej.filemanager.core.OldFileFinder
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.FileCrypto
 import com.anatej.filemanager.core.FileOps
+import com.anatej.filemanager.core.FileOrganizer
+import com.anatej.filemanager.core.OrganizationOptions
+import com.anatej.filemanager.core.OrganizationPlan
 import com.anatej.filemanager.core.FileRepository
 import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.MediaRepository
@@ -32,11 +45,14 @@ import com.anatej.filemanager.core.RemoteProfile
 import com.anatej.filemanager.core.RemoteType
 import com.anatej.filemanager.core.RootShell
 import com.anatej.filemanager.core.RowDensity
+import com.anatej.filemanager.core.ThemeBackup
 import com.anatej.filemanager.core.ThemeMode
+import com.anatej.filemanager.core.ThemeSettingsSnapshot
 import com.anatej.filemanager.core.SearchEngine
 import com.anatej.filemanager.core.SearchFilters
 import com.anatej.filemanager.core.SearchMatch
 import com.anatej.filemanager.core.SearchScope
+import com.anatej.filemanager.core.ShadowDepth
 import com.anatej.filemanager.core.SortSpec
 import com.anatej.filemanager.core.StorageAnalyzer
 import com.anatej.filemanager.core.StorageVolumes
@@ -51,11 +67,17 @@ import com.anatej.filemanager.core.parentPath
 import com.anatej.filemanager.core.remoteChildPath
 import com.anatej.filemanager.core.remoteName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.anatej.filemanager.ui.theme.resolveDarkTheme
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.LocalTime
 import java.util.UUID
 
 data class PaneState(
@@ -118,6 +140,13 @@ data class ChecksumInfo(
 
 enum class OperationStatus { RUNNING, COMPLETED, FAILED, CANCELLED }
 
+enum class CleanupCategory(val label: String) {
+    DUPLICATES("Duplicates"),
+    EMPTY_FOLDERS("Empty folders"),
+    LARGE_FILES("Large files"),
+    OLD_FILES("Old files"),
+}
+
 data class OperationRecord(
     val id: String,
     val title: String,
@@ -133,6 +162,38 @@ data class SnackbarAction(
     val action: () -> Unit,
 )
 
+enum class BrowserBarAction { ADD, PASTE }
+
+enum class ExtractionMode { NORMAL, SPACE_SAVING }
+
+data class ExtractionPreflight(
+    val entry: FileEntry,
+    val secondaryPane: Boolean,
+    val password: String?,
+    val destination: Location.Local,
+    val archiveFile: File?,
+    val archiveEntries: List<ArchiveEntry>,
+    val archiveSize: Long,
+    val extractedBytes: Long?,
+    val entryCount: Int,
+    val isZip: Boolean,
+    val isLocal: Boolean,
+    val isEstimate: Boolean,
+    val freeBytes: Long,
+    val safetyMarginBytes: Long,
+    val fitsNormal: Boolean,
+    val canSpaceSaving: Boolean,
+    val highCompressionRatio: Boolean,
+    val neededMoreBytes: Long,
+)
+
+private data class CleanupScanResult(
+    val duplicates: List<DuplicateGroup> = emptyList(),
+    val emptyFolders: List<FileEntry> = emptyList(),
+    val largeFiles: List<FileEntry> = emptyList(),
+    val oldFiles: List<FileEntry> = emptyList(),
+)
+
 sealed interface Screen {
     data object Home : Screen
     data object Browser : Screen
@@ -145,6 +206,8 @@ sealed interface Screen {
     data object Search : Screen
     data object Collection : Screen
     data object Operations : Screen
+    data object Organize : Screen
+    data object Cleanup : Screen
     data class TextEditor(val entry: FileEntry) : Screen
     data class ImageViewer(val entries: List<FileEntry>, val index: Int) : Screen
     data class PdfViewer(val entry: FileEntry) : Screen
@@ -157,6 +220,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     private val app = application
     private val repo = FileRepository(app)
     private val ops = FileOps(app, repo)
+    private val organizer = FileOrganizer(repo, ops)
     private val trashStore = TrashStore(app, repo, ops)
     private val prefs = Prefs(app)
     private val media = MediaRepository(app)
@@ -166,7 +230,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     // --------------------------------------------------------------- browsing
 
-    var screen by mutableStateOf<Screen>(Screen.Home)
+    var screen by mutableStateOf<Screen>(Screen.Browser)
         private set
     var tabs by mutableStateOf<List<BrowserTab>>(emptyList())
         private set
@@ -176,15 +240,36 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var secondary by mutableStateOf(PaneState())
         private set
-    var dualPane by mutableStateOf(prefs.dualPane)
+    val dualPane: Boolean = true
+    var activePaneSecondary by mutableStateOf(prefs.activePaneSecondary)
         private set
     var showHidden by mutableStateOf(prefs.showHidden)
+        private set
+    var dragDropMove by mutableStateOf(prefs.dragDropMove)
         private set
     var gridMode by mutableStateOf(prefs.gridMode)
         private set
     var themeMode by mutableStateOf(
         runCatching { ThemeMode.valueOf(prefs.themeMode) }.getOrDefault(ThemeMode.SYSTEM),
     )
+        private set
+    var clayAccent by mutableStateOf(
+        runCatching { ClayAccent.valueOf(prefs.clayAccent) }.getOrDefault(ClayAccent.LAVENDER),
+    )
+        private set
+    var dynamicColor by mutableStateOf(prefs.dynamicColor)
+        private set
+    var amoledDark by mutableStateOf(prefs.amoledDark)
+        private set
+    var highContrast by mutableStateOf(prefs.highContrast)
+        private set
+    var shadowDepth by mutableStateOf(
+        runCatching { ShadowDepth.valueOf(prefs.shadowDepth) }.getOrDefault(ShadowDepth.BALANCED),
+    )
+        private set
+    var scheduleStartHour by mutableStateOf(prefs.scheduleStartHour)
+        private set
+    var scheduleEndHour by mutableStateOf(prefs.scheduleEndHour)
         private set
     var rowDensity by mutableStateOf(
         runCatching { RowDensity.valueOf(prefs.rowDensity) }.getOrDefault(RowDensity.COMFORTABLE),
@@ -202,13 +287,53 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var operation by mutableStateOf<OperationState?>(null)
         private set
-    var operationHistory by mutableStateOf<List<OperationRecord>>(emptyList())
+    var operationHistory by mutableStateOf(OperationHistoryCodec.decode(prefs.operationHistoryJson))
         private set
     var message by mutableStateOf<String?>(null)
         private set
     var messageAction by mutableStateOf<SnackbarAction?>(null)
         private set
     var homeRecents by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var organizeSource by mutableStateOf<Location.Local?>(null)
+        private set
+    var organizeOptions by mutableStateOf(OrganizationOptions())
+        private set
+    var organizePlan by mutableStateOf<OrganizationPlan?>(null)
+        private set
+    var organizeLoading by mutableStateOf(false)
+        private set
+    var organizePickerPath by mutableStateOf<Location.Local?>(null)
+        private set
+    var organizePickerFolders by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var organizePickerLoading by mutableStateOf(false)
+        private set
+    var extractionPreflight by mutableStateOf<ExtractionPreflight?>(null)
+        private set
+    var extractionPreflightLoading by mutableStateOf(false)
+        private set
+    var browserBarAction by mutableStateOf<BrowserBarAction?>(null)
+        private set
+    var cleanupSource by mutableStateOf<Location.Local?>(null)
+        private set
+    var cleanupCategory by mutableStateOf(CleanupCategory.DUPLICATES)
+        private set
+    var cleanupScanning by mutableStateOf(false)
+        private set
+    var cleanupError by mutableStateOf<String?>(null)
+        private set
+    var cleanupDuplicates by mutableStateOf<List<DuplicateGroup>>(emptyList())
+        private set
+    var cleanupEmptyFolders by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var cleanupLargeFiles by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var cleanupOldFiles by mutableStateOf<List<FileEntry>>(emptyList())
+        private set
+    var cleanupMinLargeBytes by mutableStateOf(100L * 1024L * 1024L)
+        private set
+    var cleanupAgeDays by mutableStateOf(90)
         private set
     var pendingIntent by mutableStateOf<Intent?>(null)
         private set
@@ -266,6 +391,12 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var searchFilters by mutableStateOf(SearchFilters())
         private set
+    var searchUseRegex by mutableStateOf(false)
+        private set
+    var searchArchives by mutableStateOf(false)
+        private set
+    var searchExclude by mutableStateOf("")
+        private set
     var searchError by mutableStateOf<String?>(null)
         private set
     var searchProgress by mutableStateOf("")
@@ -276,6 +407,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     private var primaryRequest = 0
     private var secondaryRequest = 0
     private var searchJob: Job? = null
+    private var organizePlanJob: Job? = null
+    private var cleanupJob: Job? = null
     private var activeOperationJob: Job? = null
     private val operationRetries = mutableMapOf<String, suspend () -> Unit>()
     private val screenHistory = mutableListOf<Screen>()
@@ -283,23 +416,35 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     init {
         refreshVolumes()
         rootAvailable = RootShell.isAvailable()
-        val start = prefs.lastLocationKey
-            ?.let { Location.fromKey(it) }
-            ?.takeIf {
-                it is Location.Local && repo.exists(it) &&
-                    !it.path.startsWith(app.filesDir.absolutePath)
-            }
-            ?: defaultStartLocation()
+        val start = restoreLocation(prefs.lastLocationKey) ?: defaultStartLocation()
+        val secondStart = restoreLocation(prefs.lastLocationSecondKey) ?: start
         primary = PaneState(location = start)
-        secondary = PaneState(location = start)
+        secondary = PaneState(location = secondStart)
         tabs = listOf(BrowserTab(id = 1, location = start))
         loadPane(primaryPane = true, start, addHistory = false)
-        // dualPane is restored from prefs, so updateDualPane() never runs at launch;
-        // load the secondary pane here or it renders an empty list until refreshed.
-        if (dualPane) loadPane(primaryPane = false, start, addHistory = false)
+        loadPane(primaryPane = false, secondStart, addHistory = false)
         viewModelScope.launch(Dispatchers.IO) { trashStore.purgeExpired() }
         loadHomeRecents()
     }
+
+    private fun restoreLocation(key: String?): Location? {
+        val parsed = key?.let { Location.fromKey(it) } ?: return null
+        return when (parsed) {
+            is Location.Local -> parsed.takeIf {
+                repo.exists(it) && !it.path.startsWith(app.filesDir.absolutePath)
+            }
+            else -> parsed
+        }
+    }
+
+    private fun updateActivePane(secondary: Boolean) {
+        if (activePaneSecondary != secondary) {
+            activePaneSecondary = secondary
+            prefs.activePaneSecondary = secondary
+        }
+    }
+
+    fun setActiveWindow(secondary: Boolean) = updateActivePane(secondary)
 
     private fun defaultStartLocation(): Location {
         val external = Environment.getExternalStorageDirectory()
@@ -366,6 +511,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun navigateBack(): Boolean = onBack()
 
     fun openLocation(location: Location, secondaryPane: Boolean = false, addHistory: Boolean = true) {
+        updateActivePane(secondaryPane)
         if (!secondaryPane) {
             if (screen is Screen.Home || screen is Screen.Browser) screen = Screen.Browser
             else showScreen(Screen.Browser)
@@ -373,7 +519,14 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         loadPane(primaryPane = !secondaryPane, location, addHistory)
     }
 
+    fun goBackActive(): Boolean = goBack(secondaryPane = dualPane && activePaneSecondary)
+
+    fun navigateUpActive() {
+        navigateUp(secondaryPane = dualPane && activePaneSecondary)
+    }
+
     fun navigateUp(secondaryPane: Boolean = false) {
+        updateActivePane(secondaryPane)
         val pane = if (secondaryPane) secondary else primary
         val parent = pane.location?.let(repo::parent)
         if (parent != null) {
@@ -384,6 +537,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun goBack(secondaryPane: Boolean = false): Boolean {
+        updateActivePane(secondaryPane)
         val pane = if (secondaryPane) secondary else primary
         val previous = pane.history.lastOrNull() ?: return false
         val newHistory = pane.history.dropLast(1)
@@ -405,16 +559,18 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             return true
         }
         if (screen is Screen.Browser) {
-            if (dualPane && secondary.selection.isNotEmpty()) {
-                secondary = secondary.copy(selection = emptySet())
-                return true
-            }
-            if (primary.selection.isNotEmpty()) {
-                primary = primary.copy(selection = emptySet())
-                return true
-            }
-            if (primary.history.isNotEmpty()) {
-                return goBack()
+            if (activePaneSecondary) {
+                if (secondary.selection.isNotEmpty()) {
+                    secondary = secondary.copy(selection = emptySet())
+                    return true
+                }
+                if (secondary.history.isNotEmpty()) return goBack(secondaryPane = true)
+            } else {
+                if (primary.selection.isNotEmpty()) {
+                    primary = primary.copy(selection = emptySet())
+                    return true
+                }
+                if (primary.history.isNotEmpty()) return goBack()
             }
             if (screenHistory.isNotEmpty()) return popScreen()
             screen = Screen.Home
@@ -453,7 +609,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 if (index == activeTab) tab.copy(location = location, history = history) else tab
             }
         }
-        prefs.lastLocationKey = location.key
+        if (primaryPane) prefs.lastLocationKey = location.key else prefs.lastLocationSecondKey = location.key
         if (!location.key.startsWith("saf:") || location is Location.Saf) {
             prefs.pushRecent(location.key)
             recentKeys = prefs.recentLocations()
@@ -505,6 +661,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------------ tabs
 
     fun addTab() {
+        updateActivePane(false)
         val location = primary.location ?: defaultStartLocation()
         val tab = BrowserTab(id = System.currentTimeMillis(), location = location)
         tabs = tabs + tab
@@ -514,6 +671,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun selectTab(index: Int) {
         if (index !in tabs.indices || index == activeTab) return
+        updateActivePane(false)
         activeTab = index
         loadPane(primaryPane = true, tabs[index].location, addHistory = false, preserveHistory = true)
         primary = primary.copy(history = tabs[index].history)
@@ -539,6 +697,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     // ------------------------------------------------------------- selection
 
     fun toggleSelection(entry: FileEntry, secondaryPane: Boolean = false) {
+        updateActivePane(secondaryPane)
         val pane = if (secondaryPane) secondary else primary
         val key = entry.location.key
         val selection = if (key in pane.selection) pane.selection - key else pane.selection + key
@@ -552,6 +711,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectAll(secondaryPane: Boolean = false) {
+        updateActivePane(secondaryPane)
         val pane = if (secondaryPane) secondary else primary
         val selection = pane.entries.map { it.location.key }.toSet()
         if (secondaryPane) secondary = secondary.copy(selection = selection)
@@ -695,6 +855,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         if (activeOperationJob?.isActive == true) return
         operationHistory = emptyList()
         operationRetries.clear()
+        prefs.operationHistoryJson = null
     }
 
     fun canRetryOperation(id: String): Boolean = operationRetries.containsKey(id)
@@ -729,6 +890,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         operation = state
         operationHistory = listOf(OperationRecord(state.id, state.title, OperationStatus.RUNNING, state.detail)) +
             operationHistory.filterNot { it.id == state.id }
+        prefs.operationHistoryJson = OperationHistoryCodec.encode(operationHistory)
         if (retry != null) operationRetries[state.id] = retry
         activeOperationJob = viewModelScope.launch {
             var failures = emptyList<String>()
@@ -767,6 +929,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         operationHistory = operationHistory.map {
             if (it.id == id) it.copy(status = status, detail = detail, failures = failures, bytesCopied = bytesCopied, bytesTotal = bytesTotal) else it
         }
+        prefs.operationHistoryJson = OperationHistoryCodec.encode(operationHistory)
     }
 
     // -------------------------------------------------------------- clipboard
@@ -1073,7 +1236,121 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun extract(entry: FileEntry, password: String? = null, secondaryPane: Boolean = false) {
+    private fun availableBytes(directory: File): Long = runCatching {
+        val probe = if (directory.exists()) directory else (directory.parentFile ?: directory)
+        StatFs(probe.absolutePath).availableBytes
+    }.getOrDefault(0L)
+
+    private fun sameStorageVolume(archive: File, destination: File): Boolean {
+        val roots = (volumes.map { it.location.path } + Environment.getExternalStorageDirectory().absolutePath)
+            .map { it.trimEnd('/') }
+            .distinct()
+        val archivePath = archive.absolutePath
+        val destinationPath = destination.absolutePath
+        return roots.any { root ->
+            archivePath.startsWith(root + "/") && destinationPath.startsWith(root + "/")
+        }
+    }
+
+    fun requestExtraction(entry: FileEntry, password: String? = null, secondaryPane: Boolean = false) {
+        val destination = (if (secondaryPane) secondary else primary).location as? Location.Local ?: run {
+            message = "Choose a local folder to extract into"
+            return
+        }
+        extractionPreflightLoading = true
+        viewModelScope.launch {
+            val preflight = withContext(Dispatchers.IO) {
+                val local = entry.location as? Location.Local
+                val archiveFile = local?.let { File(it.path) }?.takeIf { it.isFile }
+                val lowerName = entry.name.lowercase(java.util.Locale.ROOT)
+                val isZip = lowerName.endsWith(".zip")
+                val isStream = lowerName.endsWith(".gz") || lowerName.endsWith(".bz2") || lowerName.endsWith(".xz")
+                val listing: ArchiveListing? = archiveFile?.let { file ->
+                    runCatching { ArchiveManager.list(file, password) }.getOrNull()
+                }
+                val entries = listing?.entries.orEmpty()
+                val note = listing?.note
+                val extractedBytes: Long? = when {
+                    listing == null -> null
+                    isStream -> null
+                    entries.isEmpty() && note != null -> null
+                    else -> listing.totalSize
+                }
+                val isEstimate = isStream
+                val archiveSize = archiveFile?.length() ?: entry.size.coerceAtLeast(0L)
+                val destinationDir = File(destination.path)
+                val freeBytes = availableBytes(destinationDir)
+                val margin = ArchiveSpacePlanner.safetyMargin(extractedBytes)
+                val allowSpaceSaving = isZip && archiveFile != null && password.isNullOrBlank() &&
+                    sameStorageVolume(archiveFile, destinationDir) && entries.any { !it.isDirectory }
+                val plan = ArchiveSpacePlanner.plan(
+                    archiveSize = archiveSize,
+                    extractedBytes = extractedBytes,
+                    freeBytes = freeBytes,
+                    safetyMarginBytes = margin,
+                    zipEntries = if (isZip) entries else null,
+                    allowSpaceSaving = allowSpaceSaving,
+                )
+                ExtractionPreflight(
+                    entry = entry,
+                    secondaryPane = secondaryPane,
+                    password = password,
+                    destination = destination,
+                    archiveFile = archiveFile,
+                    archiveEntries = entries,
+                    archiveSize = archiveSize,
+                    extractedBytes = extractedBytes,
+                    entryCount = entries.size,
+                    isZip = isZip,
+                    isLocal = archiveFile != null,
+                    isEstimate = isEstimate,
+                    freeBytes = freeBytes,
+                    safetyMarginBytes = margin,
+                    fitsNormal = plan.fitsNormal,
+                    canSpaceSaving = plan.canSpaceSaving,
+                    highCompressionRatio = plan.highCompressionRatio,
+                    neededMoreBytes = plan.neededMoreBytes,
+                )
+            }
+            extractionPreflightLoading = false
+            extractionPreflight = preflight
+        }
+    }
+
+    fun dismissExtractionPreflight() {
+        extractionPreflight = null
+        extractionPreflightLoading = false
+    }
+
+    fun triggerBrowserBarAction() {
+        browserBarAction = if (clipboard != null) BrowserBarAction.PASTE else BrowserBarAction.ADD
+    }
+
+    fun consumeBrowserBarAction() {
+        browserBarAction = null
+    }
+
+    fun confirmExtraction(mode: ExtractionMode, deleteArchiveAfter: Boolean) {
+        val preflight = extractionPreflight ?: return
+        extractionPreflight = null
+        extractionPreflightLoading = false
+        when (mode) {
+            ExtractionMode.NORMAL -> extract(
+                preflight.entry,
+                preflight.password,
+                preflight.secondaryPane,
+                deleteArchiveAfter,
+            )
+            ExtractionMode.SPACE_SAVING -> extractSpaceSaving(preflight)
+        }
+    }
+
+    fun extract(
+        entry: FileEntry,
+        password: String? = null,
+        secondaryPane: Boolean = false,
+        deleteArchiveAfter: Boolean = false,
+    ) {
         val destination = (if (secondaryPane) secondary else primary).location as? Location.Local ?: run {
             message = "Choose a local folder to extract into"
             return
@@ -1097,9 +1374,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                             ArchiveManager.suggestedExtractName(archive),
                         )
                         val target = File(childPath(destination.path, folderName))
-                        ArchiveManager.extract(archive, target, password) { name ->
+                        val count = ArchiveManager.extract(archive, target, password) { name ->
                             operation = operation?.copy(detail = name.ifBlank { "Extracting…" })
                         }.getOrThrow()
+                        val removed = if (deleteArchiveAfter) repo.delete(entry) else false
+                        count to removed
                     } finally {
                         if (source == null) archive.delete()
                     }
@@ -1107,10 +1386,121 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             }
             refreshPane(secondaryPane)
             message = result.fold(
-                onSuccess = { count -> "$count file(s) extracted" },
-                onFailure = { "Extraction failed: ${it.message}" },
+                onSuccess = { (count, removed) ->
+                    count.toString() + " file(s) extracted" + if (removed) " · archive removed" else ""
+                },
+                onFailure = { "Extraction failed: " + it.message },
             )
         }
+    }
+
+    private fun extractSpaceSaving(preflight: ExtractionPreflight) {
+        if (preflight.archiveFile == null || !preflight.archiveFile.isFile) {
+            message = "Space-saving mode requires a local ZIP archive"
+            return
+        }
+        runOperation(
+            OperationState(
+                title = "Space-saving extraction",
+                detail = preflight.entry.name,
+                progress = 0f,
+                current = 0,
+                total = preflight.entryCount,
+            ),
+        ) {
+            val result = try {
+                Result.success(executeSpaceSaving(preflight))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            refreshPane(preflight.secondaryPane)
+            message = result.fold(
+                onSuccess = { it },
+                onFailure = { "Space-saving extraction failed: " + it.message },
+            )
+        }
+    }
+
+    private suspend fun executeSpaceSaving(preflight: ExtractionPreflight): String {
+        val archive = preflight.archiveFile ?: error("Space-saving mode requires a local ZIP archive")
+        val destination = preflight.destination
+        val fileEntries = preflight.archiveEntries.filterNot { it.isDirectory }
+        if (fileEntries.isEmpty()) error("This ZIP has no files to extract")
+        val folderName = ops.uniqueName(destination, ArchiveManager.suggestedExtractName(archive))
+        val target = File(childPath(destination.path, folderName))
+        target.mkdirs()
+
+        val directoryNames = preflight.archiveEntries.filter { it.isDirectory }.map { it.name }.toSet()
+        if (directoryNames.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                ArchiveManager.extractZipEntries(archive, target, directoryNames).getOrThrow()
+            }
+        }
+
+        val totalFiles = fileEntries.size
+        var remaining = fileEntries
+        var doneFiles = 0
+        var batchNumber = 0
+        while (remaining.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            batchNumber++
+            val freeBytes = withContext(Dispatchers.IO) { availableBytes(File(destination.path)) }
+            val margin = ArchiveSpacePlanner.safetyMargin(preflight.extractedBytes)
+            val currentArchiveSize = withContext(Dispatchers.IO) { archive.length() }
+            val batch = ArchiveSpacePlanner.selectZipBatch(remaining, currentArchiveSize, freeBytes, margin)
+            if (batch.isEmpty()) {
+                error(
+                    "Not enough free space to continue space-saving extraction. " +
+                        remaining.size + " file(s) remain in the archive.",
+                )
+            }
+            val names = batch.map { it.name }.toSet()
+            operation = operation?.copy(
+                detail = "Batch " + batchNumber + " · " + doneFiles + " of " + totalFiles + " files",
+                progress = doneFiles.toFloat() / totalFiles.toFloat(),
+                current = doneFiles,
+                total = totalFiles,
+            )
+            withContext(Dispatchers.IO) {
+                ArchiveManager.extractZipEntries(archive, target, names).getOrThrow()
+            }
+            remaining = remaining.filterNot { it.name in names }
+            doneFiles = (totalFiles - remaining.size).coerceAtLeast(doneFiles)
+            if (remaining.isEmpty()) {
+                withContext(Dispatchers.IO) {
+                    if (!archive.delete()) error("Extracted, but could not delete the archive")
+                }
+            } else {
+                val temp = File(archive.parentFile, "." + archive.name + ".anatej-consume.tmp")
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (temp.exists()) temp.delete()
+                        ArchiveManager.rewriteZipWithout(archive, names, temp).getOrThrow()
+                        try {
+                            Files.move(
+                                temp.toPath(),
+                                archive.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.ATOMIC_MOVE,
+                            )
+                        } catch (_: Exception) {
+                            Files.move(temp.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        }
+                    } finally {
+                        if (temp.exists()) temp.delete()
+                    }
+                }
+            }
+            operation = operation?.copy(
+                progress = doneFiles.toFloat() / totalFiles.toFloat(),
+                current = doneFiles,
+                total = totalFiles,
+                detail = "Batch " + batchNumber + " · " + doneFiles + " of " + totalFiles + " files",
+            )
+        }
+        return doneFiles.toString() + " file(s) extracted · ZIP consumed"
     }
 
     fun inspect(entry: FileEntry) {
@@ -1321,8 +1711,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     // -------------------------------------------------------------- bookmarks
 
-    fun addCurrentBookmark() {
-        val location = primary.location ?: return
+    fun addCurrentBookmark(secondaryPane: Boolean = false) {
+        val location = (if (secondaryPane) secondary else primary).location ?: return
         val label = repo.quickName(location)
         prefs.addBookmark(label, location.key)
         bookmarks = prefs.bookmarks()
@@ -1425,6 +1815,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     // ---------------------------------------------------------------- options
 
+    fun updateDragDropMove(value: Boolean) {
+        dragDropMove = value
+        prefs.dragDropMove = value
+    }
+
     fun updateShowHidden(value: Boolean) {
         showHidden = value
         prefs.showHidden = value
@@ -1442,21 +1837,107 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         prefs.themeMode = value.name
     }
 
+    fun updateClayAccent(value: ClayAccent) {
+        clayAccent = value
+        prefs.clayAccent = value.name
+    }
+
+    fun updateDynamicColor(value: Boolean) {
+        dynamicColor = value
+        prefs.dynamicColor = value
+    }
+
+    fun updateAmoledDark(value: Boolean) {
+        amoledDark = value
+        prefs.amoledDark = value
+    }
+
+    fun updateHighContrast(value: Boolean) {
+        highContrast = value
+        prefs.highContrast = value
+    }
+
+    fun updateShadowDepth(value: ShadowDepth) {
+        shadowDepth = value
+        prefs.shadowDepth = value.name
+    }
+
+    fun updateSchedule(startHour: Int, endHour: Int) {
+        scheduleStartHour = startHour.coerceIn(0, 23)
+        scheduleEndHour = endHour.coerceIn(0, 23)
+        prefs.scheduleStartHour = scheduleStartHour
+        prefs.scheduleEndHour = scheduleEndHour
+        if (themeMode != ThemeMode.SCHEDULE) updateThemeMode(ThemeMode.SCHEDULE)
+    }
+
+    fun isDarkThemeNow(): Boolean {
+        val systemDark = (app.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val time = LocalTime.now()
+        return resolveDarkTheme(
+            mode = themeMode,
+            systemDark = systemDark,
+            scheduleStartHour = scheduleStartHour,
+            scheduleEndHour = scheduleEndHour,
+            minuteOfDay = time.hour * 60 + time.minute,
+        )
+    }
+
+    fun toggleQuickTheme() {
+        updateThemeMode(if (isDarkThemeNow()) ThemeMode.LIGHT else ThemeMode.DARK)
+    }
+
+    fun themeSnapshot(): ThemeSettingsSnapshot = ThemeSettingsSnapshot(
+        themeMode = themeMode,
+        accent = clayAccent,
+        dynamicColor = dynamicColor,
+        amoledDark = amoledDark,
+        highContrast = highContrast,
+        shadowDepth = shadowDepth,
+        scheduleStartHour = scheduleStartHour,
+        scheduleEndHour = scheduleEndHour,
+    )
+
+    fun exportThemeSettings() {
+        runCatching {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            dir.mkdirs()
+            val file = File(dir, "AnatejFiles-theme.json")
+            file.writeText(ThemeBackup.encode(themeSnapshot()))
+            file.absolutePath
+        }.onSuccess { path -> showMessage("Theme settings exported to " + path) }
+            .onFailure { showMessage("Could not export theme settings: " + (it.message ?: "unknown error")) }
+    }
+
+    fun importThemeSettings() {
+        runCatching {
+            val file = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "AnatejFiles-theme.json",
+            )
+            require(file.exists()) { "No AnatejFiles-theme.json found in Downloads" }
+            ThemeBackup.decode(file.readText()).getOrThrow()
+        }.onSuccess { snapshot -> applyThemeSnapshot(snapshot); showMessage("Theme settings imported") }
+            .onFailure { showMessage("Could not import theme settings: " + (it.message ?: "unknown error")) }
+    }
+
+    private fun applyThemeSnapshot(snapshot: ThemeSettingsSnapshot) {
+        updateThemeMode(snapshot.themeMode)
+        updateClayAccent(snapshot.accent)
+        updateDynamicColor(snapshot.dynamicColor)
+        updateAmoledDark(snapshot.amoledDark)
+        updateHighContrast(snapshot.highContrast)
+        updateShadowDepth(snapshot.shadowDepth)
+        scheduleStartHour = snapshot.scheduleStartHour
+        scheduleEndHour = snapshot.scheduleEndHour
+        prefs.scheduleStartHour = scheduleStartHour
+        prefs.scheduleEndHour = scheduleEndHour
+    }
+
     fun updateRowDensity(value: RowDensity) {
         rowDensity = value
         prefs.rowDensity = value.name
-    }
-
-    fun updateDualPane(value: Boolean) {
-        dualPane = value
-        prefs.dualPane = value
-        if (value) {
-            val start = primary.location ?: defaultStartLocation()
-            secondary = secondary.copy(location = secondary.location ?: start)
-            if (secondary.entries.isEmpty()) {
-                loadPane(primaryPane = false, secondary.location ?: start)
-            }
-        }
     }
 
     fun setSort(spec: SortSpec) {
@@ -1486,6 +1967,236 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun thumbnails(): Boolean = thumbnailsPref
+
+    // ---------------------------------------------------------------- organizer
+
+    fun openOrganizer(source: Location? = primary.location) {
+        val requested = source as? Location.Local
+        val local = requested?.takeIf { !it.path.startsWith(app.filesDir.absolutePath) }
+            ?: Location.Local(Environment.getExternalStorageDirectory().absolutePath)
+        organizeSource = local
+        showScreen(Screen.Organize)
+        refreshOrganizePlan()
+    }
+
+    fun openOrganizePicker(start: Location.Local? = organizeSource) {
+        loadOrganizePicker(start ?: Location.Local(Environment.getExternalStorageDirectory().absolutePath))
+    }
+
+    fun closeOrganizePicker() {
+        organizePickerPath = null
+        organizePickerFolders = emptyList()
+        organizePickerLoading = false
+    }
+
+    fun navigateOrganizePicker(location: Location.Local) {
+        loadOrganizePicker(location)
+    }
+
+    fun organizePickerUp() {
+        val current = organizePickerPath ?: return
+        val parent = repo.parent(current) as? Location.Local ?: return
+        loadOrganizePicker(parent)
+    }
+
+    fun selectOrganizeFolder() {
+        val selected = organizePickerPath ?: return
+        organizeSource = selected
+        closeOrganizePicker()
+        refreshOrganizePlan()
+    }
+
+    private fun loadOrganizePicker(location: Location.Local) {
+        organizePickerPath = location
+        organizePickerLoading = true
+        viewModelScope.launch {
+            val folders = withContext(Dispatchers.IO) {
+                runCatching { repo.list(location, includeHidden = false, sort = SortSpec()).filter { it.isDirectory } }
+                    .getOrDefault(emptyList())
+            }
+            if (organizePickerPath == location) {
+                organizePickerFolders = folders
+                organizePickerLoading = false
+            }
+        }
+    }
+
+    fun updateOrganizeOptions(options: OrganizationOptions) {
+        organizeOptions = options
+        refreshOrganizePlan()
+    }
+
+    fun refreshOrganizePlan() {
+        val source = organizeSource ?: return
+        organizePlanJob?.cancel()
+        organizeLoading = true
+        organizePlan = null
+        organizePlanJob = viewModelScope.launch {
+            val plan = withContext(Dispatchers.IO) {
+                runCatching { organizer.plan(source, organizeOptions) }.getOrNull()
+            }
+            organizePlan = plan
+            organizeLoading = false
+            if (plan == null) message = "Could not prepare the organization preview"
+        }
+    }
+
+    fun executeOrganization() {
+        val plan = organizePlan ?: return
+        val options = organizeOptions
+        val id = UUID.randomUUID().toString()
+        val retry: suspend () -> Unit = { executeOrganizationInternal(id, plan, options) }
+        startOperation(
+            OperationState(id = id, title = "Organizing files", detail = "Preparing…"),
+            retry = retry,
+        ) { retry() }
+    }
+
+    private suspend fun executeOrganizationInternal(
+        id: String,
+        plan: OrganizationPlan,
+        options: OrganizationOptions,
+    ) {
+        var lastUpdate = 0L
+        val result = withContext(Dispatchers.IO) {
+            organizer.execute(plan, options) { progress ->
+                val now = System.nanoTime()
+                if (now - lastUpdate >= 100_000_000L || progress.name.isBlank()) {
+                    lastUpdate = now
+                    operation = operation?.copy(
+                        detail = progress.name.ifBlank { "Finishing…" },
+                        progress = progress.byteFraction ?: progress.fraction,
+                        current = progress.current,
+                        total = progress.total,
+                        bytesCopied = progress.bytesCopied,
+                        bytesTotal = progress.bytesTotal,
+                        fileBytesCopied = progress.fileBytesCopied,
+                        fileBytesTotal = progress.fileBytesTotal,
+                    )
+                }
+            }
+        }
+        refreshPane()
+        if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+        val summary = result.succeeded.toString() + " file(s) " + if (options.action == com.anatej.filemanager.core.OrganizationAction.MOVE) "moved" else "copied"
+        showMessage(if (result.skipped > 0) summary + ", " + result.skipped + " skipped" else summary)
+        refreshOrganizePlan()
+    }
+
+    // ------------------------------------------------------------------ cleanup
+
+    fun openCleanup(source: Location? = null) {
+        val local = source as? Location.Local
+        cleanupSource = local ?: Location.Local(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath,
+        )
+        showScreen(Screen.Cleanup)
+        scanCleanup()
+    }
+
+    fun updateCleanupCategory(value: CleanupCategory) {
+        cleanupCategory = value
+        scanCleanup()
+    }
+
+    fun updateCleanupMinLargeBytes(value: Long) {
+        cleanupMinLargeBytes = value.coerceAtLeast(1L)
+        if (cleanupCategory == CleanupCategory.LARGE_FILES) scanCleanup()
+    }
+
+    fun updateCleanupAgeDays(value: Int) {
+        cleanupAgeDays = value.coerceIn(1, 3650)
+        if (cleanupCategory == CleanupCategory.OLD_FILES) scanCleanup()
+    }
+
+    fun scanCleanup() {
+        val source = cleanupSource ?: return
+        cleanupJob?.cancel()
+        cleanupScanning = true
+        cleanupError = null
+        cleanupDuplicates = emptyList()
+        cleanupEmptyFolders = emptyList()
+        cleanupLargeFiles = emptyList()
+        cleanupOldFiles = emptyList()
+        cleanupJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val root = File(source.path)
+                    when (cleanupCategory) {
+                        CleanupCategory.DUPLICATES -> CleanupScanResult(
+                            duplicates = DuplicateDetector.find(root, includeHidden = showHidden),
+                        )
+                        CleanupCategory.EMPTY_FOLDERS -> CleanupScanResult(
+                            emptyFolders = EmptyFolderFinder.find(root, includeHidden = showHidden),
+                        )
+                        CleanupCategory.LARGE_FILES -> CleanupScanResult(
+                            largeFiles = LargeFileFinder.largeFiles(root, cleanupMinLargeBytes, includeHidden = showHidden),
+                        )
+                        CleanupCategory.OLD_FILES -> {
+                            val entries = LargeFileFinder.largeFiles(root, minBytes = 0L, limit = 5000, includeHidden = showHidden)
+                            CleanupScanResult(
+                                oldFiles = OldFileFinder.oldFiles(
+                                    entries = entries,
+                                    olderThanMillis = cleanupAgeDays.toLong() * 24L * 60L * 60L * 1000L,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            cleanupScanning = false
+            result.onSuccess { scan ->
+                cleanupDuplicates = scan.duplicates
+                cleanupEmptyFolders = scan.emptyFolders
+                cleanupLargeFiles = scan.largeFiles
+                cleanupOldFiles = scan.oldFiles
+            }.onFailure { cleanupError = it.message ?: "Scan failed" }
+        }
+    }
+
+    fun cleanupDelete(entries: List<FileEntry>, label: String = "Cleanup") {
+        if (entries.isEmpty()) return
+        val toTrash = prefs.useRecycleBin
+        runOperation(OperationState(title = label, detail = "Starting…")) {
+            val result = withContext(Dispatchers.IO) {
+                if (toTrash) {
+                    trashStore.moveToTrash(entries)
+                } else {
+                    var count = 0
+                    val failures = mutableListOf<String>()
+                    entries.forEach { entry -> if (repo.delete(entry)) count++ else failures += entry.name }
+                    com.anatej.filemanager.core.OperationResult(count, failures)
+                }
+            }
+            refreshPane()
+            scanCleanup()
+            if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+            showMessage(result.succeeded.toString() + " item(s) " + if (toTrash) "moved to recycle bin" else "deleted")
+        }
+    }
+
+    fun duplicateExtras(): List<FileEntry> = cleanupDuplicates.flatMap { it.files.drop(1) }
+
+    fun dragDrop(entries: List<FileEntry>, destination: Location, sourceSecondary: Boolean, move: Boolean) {
+        if (entries.isEmpty()) return
+        val source = pane(sourceSecondary).location ?: return
+        if (source.key == destination.key) return
+        startOperation(
+            OperationState(title = if (move) "Moving" else "Copying", detail = "Starting…"),
+        ) {
+            val result = withContext(Dispatchers.IO) {
+                if (move) ops.move(entries, destination, onConflict = { _, _ -> ConflictPolicy.KEEP_BOTH })
+                else ops.copy(entries, destination, onConflict = { _, _ -> ConflictPolicy.KEEP_BOTH })
+            }
+            refreshPane(sourceSecondary)
+            refreshPane(!sourceSecondary)
+            if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+            showMessage(
+                result.succeeded.toString() + " item(s) " +
+                    (if (move) "moved" else "copied") + " to " + repo.quickName(destination),
+            )
+        }
+    }
 
     // --------------------------------------------------------------- collections
 
@@ -1627,6 +2338,22 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         if (searchQuery.isNotBlank()) search(searchQuery)
     }
 
+    fun updateSearchUseRegex(value: Boolean) {
+        searchUseRegex = value
+        if (searchQuery.isNotBlank()) search(searchQuery)
+    }
+
+    fun updateSearchArchives(value: Boolean) {
+        searchArchives = value
+        if (value) searchContent = true
+        if (searchQuery.isNotBlank()) search(searchQuery)
+    }
+
+    fun updateSearchExclude(value: String) {
+        searchExclude = value
+        if (searchQuery.isNotBlank()) search(searchQuery)
+    }
+
     fun clearSearchFilters() = updateSearchFilters(SearchFilters())
 
     fun refreshRecentSearches() {
@@ -1669,8 +2396,20 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         searchJob = viewModelScope.launch {
             val matches = withContext(Dispatchers.IO) {
                 runCatching {
+                    val rawPatterns = searchExclude.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    val globs = rawPatterns.filter { it.contains('*') || it.contains('?') }.toSet()
+                    val paths = rawPatterns.filterNot { it.contains('*') || it.contains('?') }.toSet()
                     roots.flatMap { root ->
-                        SearchEngine.search(root, query, content, searchFilters) { path ->
+                        SearchEngine.search(
+                            root = root,
+                            query = query,
+                            searchContent = content || searchArchives,
+                            filters = searchFilters,
+                            useRegex = searchUseRegex,
+                            excludePaths = paths,
+                            excludeGlobs = globs,
+                            searchArchives = searchArchives,
+                        ) { path ->
                             searchProgress = path
                         }
                     }.distinctBy { it.entry.location.key }.take(500)

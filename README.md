@@ -1,12 +1,12 @@
 # Anatej Files
 
 An open-source Android file manager built with Kotlin and Jetpack Compose. It pairs a
-soft, accessible claymorphism design system with a full file browser: tabs, dual pane, root
+soft, accessible claymorphism design system with a full file browser: tabs, two swipeable windows, root
 browsing, archives, a recycle bin, storage analysis, app backups, built-in viewers, checksums,
 and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.2.0
+- **Version:** 1.3.0
 - **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
 - **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, unified claymorphism design system
 - **License:** GPL-3.0
@@ -20,14 +20,15 @@ and password-based file encryption.
 
 - Internal storage, SD cards, USB volumes and app-private storage
 - **Tabs** with add/close, per-tab history and a breadcrumb bar
-- **Dual pane** with independent navigation in each pane
+- **Two full-width swipeable windows** with independent navigation, per-window storage/volume selection, independent history, active-window back behavior, copy/cut/paste and move operations between windows, and remembered locations on launch
+- **Drag and drop** onto folders: extended-hold gold ripple, a ghost preview that follows the finger, Move/Copy choice on drop, and a cancel FAB
 - Adaptive list and grid modes with comfortable/compact row density
 - Sort by name/size/date/type, ascending or descending, folders first
 - Show/hide dotfiles
 - Long-press or checkbox multi-select; select all
 - Favourites/bookmarks, recent locations and quick-access categories
 - Search by filename or text content across the current folder, internal storage, or all volumes
-- Search filters for file type, modification date, and minimum size, plus recent searches and grouped results
+- Search supports glob patterns, regex, exclusions, bounded archive-text search, filters, recent searches, and grouped results
 - Cut/copy/paste between local storage, SD/SAF folders, root paths and remote servers
 - Explicit copy/move conflict choices: keep both, replace, skip, or merge folders
 - Rename conflict protection with keep-both, replace, and skip choices
@@ -55,6 +56,8 @@ and password-based file encryption.
 - ZIP (read/write), 7z (read, password support), TAR, TAR.GZ/TGZ, TAR.BZ2, TAR.XZ
 - RAR (read, password support)
 - Zip-slip-safe extraction
+- Extraction preflight with extracted-size estimate, free-space and safety-margin checks, compression-ratio warnings, and optional delete-archive-after-extraction
+- Space-saving batch extraction for local unencrypted ZIPs that rewrites the archive as batches unpack, plus clearly explained fallback when space is still insufficient
 - Extract into a new folder beside the archive
 - Compress selected files/folders to ZIP
 
@@ -69,18 +72,25 @@ and password-based file encryption.
 - **Application manager**: launch, app info, uninstall, back up the base APK
 - **About screen** with version, package, feature list, privacy notes, licence and credits
 - **Operations centre** with byte-level progress, transfer speed, ETA, cancellation, failure details, and retry
+- **File organizer** with dry-run preview, type/extension/date/size grouping, recursive scans, structure preservation, presets, move/copy, hidden-file and conflict controls
+- **Cleanup tools** for duplicate files, empty folders, large files, and old files with recycle-bin actions
+- Persistent operation history across restarts
 - Home dashboard with global search, pinned places, recents, categories, and a storage hero
-- Floating bottom navigation and a More command sheet for tools and settings
+- Compact floating bottom navigation with an adjacent separate Add/Paste FAB, single paste action, and a More command sheet for tools and settings
 
 ### Claymorphism and motion
 
 The app uses cohesive light and dark clay palettes: warm pastel surfaces, large rounded corners,
-layered soft shadows, recessed fields and progress tracks, and tactile press feedback. A persistent
-**System / Light / Dark** setting controls the app-wide appearance.
+layered soft shadows, recessed fields and progress tracks, and tactile press feedback.
 
+- **System / Light / Dark / Scheduled** mode with a live preview card and quick toggle
+- Six clay accent families: Lavender, Mint, Sky, Rose, Amber, Ocean
+- Material You dynamic accent on Android 12+, with automatic contrast correction
+- True AMOLED dark mode, high-contrast mode, and Flat/Soft/Balanced/Deep shadow depth
+- Theme-aware file and category colours in both modes
+- Export/import of theme settings as portable JSON
 - Shared clay cards, buttons, chips, fields, dialogs, sheets, navigation, and progress bars
 - Spring-based press and screen transitions with reduced-motion support
-- Static pastel ambient blooms instead of animated theme canvases
 - Accessible contrast, 48dp touch targets, selection semantics, and large-font-safe layouts
 - Row density remains user-configurable; the six legacy themes and accent picker were removed
 
@@ -155,6 +165,7 @@ app/src/main/java/com/anatej/filemanager/
     RemoteModels.kt            remote profiles and paths
     RemoteClients.kt           FTP/FTPS, SFTP, SMB, WebDAV + connection manager
     FileCrypto.kt              AES-256-GCM + PBKDF2 + SHA-256
+    FileOrganization.kt        preview-first file grouping and execution
     RootShell.kt               su-backed listing and mutations
     StorageVolumes.kt          volume discovery
     StorageAnalyzer.kt         iterative space scan
@@ -169,7 +180,7 @@ app/src/main/java/com/anatej/filemanager/
     FileVisuals.kt             type icons, colours and thumbnails
     AppDrawer.kt               navigation drawer
     screens/                   home, browser, settings, apps, analyzer, trash,
-                               search, collections, remote, operations, viewers
+                               search, collections, remote, operations, organizer, viewers
 ```
 
 ## Security and privacy
@@ -192,7 +203,7 @@ app/src/main/java/com/anatej/filemanager/
 
 ## Tests
 
-46 JVM tests cover:
+90 JVM tests cover:
 
 - `ModelsTest` — byte/count formatting, sorting, folders-first, path/breadcrumb helpers,
   file-kind detection and location-key round trips
@@ -204,6 +215,8 @@ app/src/main/java/com/anatej/filemanager/
   ciphertext tamper rejection and short-password refusal
 - `ArchiveManagerTest` — ZIP create/list/extract, zip-slip rejection, gzip stream extraction,
   suffix stripping and format detection
+- `ArchiveSpacePlannerTest` — extraction preflight sizing, safety margins, compression-ratio
+  warning, space-saving batch selection, selective ZIP extraction and archive rewriting
 - `RemoteModelsTest` — path normalisation, child/parent helpers, root naming and remote
   location-key round trips
 - `SecurityHelpersTest` — entry-name validation (no `..`, separators or control characters) and
@@ -212,6 +225,10 @@ app/src/main/java/com/anatej/filemanager/
 - `SearchEngineTest` — nested filename search, content snippets, filters, and result caps
 - `OperationProgressTest` — item/byte progress fractions and unknown-size handling
 - `FileOpsMergeTest` — safe folder-merge naming for files, folders, and type changes
+- `FileOrganizationTest` — organization strategies, recursive scans, structure preservation, presets, and plans
+- `CleanupToolsTest` — duplicate hashing, empty folders, large/old files, bounds, and hidden handling
+- `ClayThemeFeaturesTest` — accent contrast, schedule windows, AMOLED/high contrast, shadow depth, and backup round trips
+- `OperationHistoryTest` — history persistence, interruption recovery, and corrupt data handling
 
 One instrumented Compose test (`SmokeUiTest`) verifies that the themed Material 3 tree renders on
 a device/emulator. Run both with:
@@ -223,15 +240,13 @@ a device/emulator. Run both with:
 
 ## Status
 
-**1.2.0 is build- and unit-test verified. The claymorphism redesign and dark mode are included in this release.**
-The UI/UX overhaul is built and tested but still needs a fresh device pass. The debug APK was installed on the
-CPH2841 (Android 17, package `com.anatej.filemanager.debug`). Runtime checks completed:
-launch, All files access, internal-storage listing, friendly volume title/breadcrumb, the
-storage card actually opening the volume, and switching the whole UI to **Matrix** with its
-1/0 rain and terminal chrome. A final UI pass (duplicate storage removal, collapsed root chrome,
-anchored three-dot menus, dedicated About screen) is built and tested but was not re-installed
-because the phone was taken. The remaining device checklist (SAF, root, remote servers,
-archives, viewers, recycle bin, encryption and dual pane) still needs a pass.
+**1.3.0 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** This release adds
+two full-width swipeable file windows with remembered paths on launch, cross-window copy/cut/paste,
+drag-and-drop ghost feedback with Move/Copy confirmation, archive extraction preflight with
+space-saving ZIP batch extraction, persistent operation history, an organizer/cleanup suite, and
+expanded clay theme controls. It was exercised on the OnePlus Pad (OPD2203, Android 15): dual-window
+swiping, path restoration, cross-window cut/paste, drag-select, drag/drop, archive preflight, theme
+controls, and the floating navigation/FAB layout.
 
 ## License
 

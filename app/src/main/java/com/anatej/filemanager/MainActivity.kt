@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -40,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -73,10 +76,15 @@ import com.anatej.filemanager.ui.LocalThumbnailLoader
 import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayBottomBar
 import com.anatej.filemanager.ui.ClayBottomItem
+import com.anatej.filemanager.ui.ClayFab
+import com.anatej.filemanager.ui.ExtractionPreflightDialog
 import com.anatej.filemanager.ui.TaskTrayPill
 import com.anatej.filemanager.ui.TaskTraySheet
 import com.anatej.filemanager.core.ThemeMode
 import com.anatej.filemanager.ui.theme.AnatejClayTheme
+import com.anatej.filemanager.ui.theme.resolveClayPalette
+import com.anatej.filemanager.ui.theme.claySpecFor
+import com.anatej.filemanager.ui.theme.resolveDarkTheme
 import com.anatej.filemanager.ui.theme.ClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
@@ -90,11 +98,13 @@ import com.anatej.filemanager.ui.screens.AboutScreen
 import com.anatej.filemanager.ui.screens.AppsScreen
 import com.anatej.filemanager.ui.screens.ArchiveViewerScreen
 import com.anatej.filemanager.ui.screens.BrowserScreen
+import com.anatej.filemanager.ui.screens.CleanupScreen
 import com.anatej.filemanager.ui.screens.CollectionScreen
 import com.anatej.filemanager.ui.screens.HomeScreen
 import com.anatej.filemanager.ui.screens.ImageViewerScreen
 import com.anatej.filemanager.ui.screens.MediaPlayerScreen
 import com.anatej.filemanager.ui.screens.OperationsScreen
+import com.anatej.filemanager.ui.screens.OrganizeScreen
 import com.anatej.filemanager.ui.screens.MoreSheet
 import com.anatej.filemanager.ui.screens.PdfViewerScreen
 import com.anatej.filemanager.ui.screens.RemoteScreen
@@ -102,6 +112,7 @@ import com.anatej.filemanager.ui.screens.SearchScreen
 import com.anatej.filemanager.ui.screens.SettingsScreen
 import com.anatej.filemanager.ui.screens.TextEditorScreen
 import com.anatej.filemanager.ui.screens.TrashScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -123,9 +134,6 @@ class MainActivity : ComponentActivity() {
             val allFilesLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult(),
             ) { vm.refreshStorageState() }
-            val cloudLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocumentTree(),
-            ) { uri -> uri?.let { vm.addCloudFolder(it.toString()) } }
             val legacyPermissions = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) { vm.refreshStorageState() }
@@ -181,18 +189,48 @@ class MainActivity : ComponentActivity() {
             }
             val host = HostActions(
                 requestStorageAccess = requestStorageAccess,
-                pickCloudFolder = { cloudLauncher.launch(null) },
                 pickOpenFile = {},
             )
 
             val systemDark = isSystemInDarkTheme()
-            val darkTheme = when (vm.themeMode) {
-                ThemeMode.SYSTEM -> systemDark
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
+            var minuteOfDay by remember {
+                mutableStateOf(java.time.LocalTime.now().let { it.hour * 60 + it.minute })
+            }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(30_000)
+                    minuteOfDay = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+                }
+            }
+            val darkTheme = resolveDarkTheme(
+                mode = vm.themeMode,
+                systemDark = systemDark,
+                scheduleStartHour = vm.scheduleStartHour,
+                scheduleEndHour = vm.scheduleEndHour,
+                minuteOfDay = minuteOfDay,
+            )
+            val dynamicSeed = remember(vm.dynamicColor, darkTheme) {
+                if (vm.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        androidx.compose.ui.graphics.Color(activity.getColor(android.R.color.system_accent1_500))
+                    }.getOrNull()
+                } else null
+            }
+            val palette = remember(darkTheme, vm.clayAccent, vm.highContrast, vm.amoledDark, dynamicSeed) {
+                resolveClayPalette(
+                    dark = darkTheme,
+                    accent = vm.clayAccent,
+                    dynamicSeed = dynamicSeed,
+                    highContrast = vm.highContrast,
+                    amoled = vm.amoledDark,
+                )
+            }
+            val claySpec = remember(vm.shadowDepth, vm.highContrast) {
+                claySpecFor(vm.shadowDepth, vm.highContrast)
             }
             AnatejClayTheme(
-                palette = if (darkTheme) ClayPalette.Dark else ClayPalette.Light,
+                palette = palette,
+                spec = claySpec,
                 reducedMotion = reducedMotion,
             ) {
                 CompositionLocalProvider(
@@ -261,13 +299,14 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = vm.screen is Screen.Home || vm.screen is Screen.Browser,
+        gesturesEnabled = vm.screen is Screen.Home,
         drawerContent = {
             AppDrawer(
                 vm = vm,
                 onClose = { scope.launch { drawerState.close() } },
                 onOpenSettings = vm::onSettings,
                 onOpenAbout = vm::onAbout,
+                onToggleTheme = vm::toggleQuickTheme,
             )
         },
     ) {
@@ -298,6 +337,8 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     Screen.Search -> SearchScreen(vm)
                     Screen.Collection -> CollectionScreen(vm)
                     Screen.Operations -> OperationsScreen(vm)
+                    Screen.Organize -> OrganizeScreen(vm)
+                    Screen.Cleanup -> CleanupScreen(vm)
                     is Screen.TextEditor -> TextEditorScreen(vm, screen.entry)
                     is Screen.ImageViewer -> ImageViewerScreen(
                         vm = vm,
@@ -315,7 +356,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     hostState = hostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 104.dp),
+                        .padding(bottom = 78.dp),
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
@@ -325,15 +366,36 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                     )
                 }
                 if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) {
-                    ClayBottomBar(
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp),
-                        items = listOf(
-                            ClayBottomItem("Home", Icons.Outlined.Home, vm.screen is Screen.Home, vm::onHome),
-                            ClayBottomItem("Files", Icons.Outlined.FolderOpen, vm.screen is Screen.Browser, vm::onBrowser),
-                            ClayBottomItem("Search", Icons.Outlined.Search, vm.screen is Screen.Search) { vm.openSearch() },
-                            ClayBottomItem("More", Icons.Outlined.MoreHoriz, false) { showMore = true },
-                        ),
-                    )
+                    val activeBrowserPane = if (vm.activePaneSecondary) vm.secondary else vm.primary
+                    val showBarFab = vm.screen is Screen.Browser &&
+                        activeBrowserPane.selection.isEmpty()
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .widthIn(max = 520.dp)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ClayBottomBar(
+                            modifier = Modifier.weight(1f),
+                            items = listOf(
+                                ClayBottomItem("Home", Icons.Outlined.Home, vm.screen is Screen.Home, vm::onHome),
+                                ClayBottomItem("Files", Icons.Outlined.FolderOpen, vm.screen is Screen.Browser, vm::onBrowser),
+                                ClayBottomItem("Search", Icons.Outlined.Search, vm.screen is Screen.Search) { vm.openSearch() },
+                                ClayBottomItem("More", Icons.Outlined.MoreHoriz, false) { showMore = true },
+                            ),
+                        )
+                        if (showBarFab) {
+                            ClayFab(
+                                icon = if (vm.clipboard != null) Icons.Outlined.ContentPaste else Icons.Outlined.Add,
+                                contentDescription = if (vm.clipboard != null) "Paste" else "Add",
+                                onClick = vm::triggerBrowserBarAction,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -354,7 +416,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
             )
         } else {
             Box(Modifier.fillMaxSize()) {
-                val bottomPadding = if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) 104.dp else 24.dp
+                val bottomPadding = if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) 78.dp else 24.dp
                 TaskTrayPill(
                     operation = operation,
                     onClick = { showTask = true },
@@ -363,6 +425,8 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
             }
         }
     }
+
+    ExtractionPreflightDialog(vm)
 
     vm.inspected?.let { inspected ->
         AlertDialog(

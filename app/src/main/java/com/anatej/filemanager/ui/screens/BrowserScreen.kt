@@ -2,11 +2,15 @@
 
 package com.anatej.filemanager.ui.screens
 
+import android.widget.Toast
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,8 +33,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,7 +57,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FilterList
@@ -70,8 +79,13 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewAgenda
@@ -81,14 +95,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,20 +115,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anatej.filemanager.core.FileEntry
+import com.anatej.filemanager.BrowserBarAction
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.PaneState
 import com.anatej.filemanager.core.ConflictPolicy
@@ -125,11 +152,16 @@ import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.AnatejConfirmDialog
 import com.anatej.filemanager.ui.AnatejInputDialog
 import com.anatej.filemanager.ui.ClayBottomSheet
+import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayFab
+import com.anatej.filemanager.ui.ClayProgressBar
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
 import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
-import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.formatShortDate
 import com.anatej.filemanager.ui.theme.Gold
@@ -144,6 +176,7 @@ import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private data class RenameTarget(val entry: FileEntry, val secondaryPane: Boolean)
 private data class RenameConflict(val target: RenameTarget, val newName: String)
@@ -170,9 +203,7 @@ private class FileHandlers(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
-    val host = LocalHostActions.current
     val scope = rememberCoroutineScope()
-    val pane = vm.primary
     var showSheet by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
@@ -180,19 +211,20 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     var showNewFile by remember { mutableStateOf(false) }
     var newFolderSecondary by remember { mutableStateOf(false) }
     var newFileSecondary by remember { mutableStateOf(false) }
+    var sheetSecondary by remember { mutableStateOf(false) }
     var showBatchRename by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
     var renameConflict by remember { mutableStateOf<RenameConflict?>(null) }
     var deleteTarget by remember { mutableStateOf<DeleteTarget?>(null) }
-    var extractTarget by remember { mutableStateOf<Pair<FileEntry, Boolean>?>(null) }
     var passwordTarget by remember { mutableStateOf<FileEntry?>(null) }
     var encryptTarget by remember { mutableStateOf<FileEntry?>(null) }
     var decryptTarget by remember { mutableStateOf<FileEntry?>(null) }
     var selectionMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     var filterKindName by rememberSaveable { mutableStateOf<String?>(null) }
-    var splitFraction by rememberSaveable { mutableFloatStateOf(0.5f) }
     var conflictRequest by remember { mutableStateOf<ConflictRequest?>(null) }
+    var dragDropActive by remember { mutableStateOf(false) }
+    var cancelDragDrop by remember { mutableStateOf(false) }
     val filterKind = EntryKind.entries.firstOrNull { it.name == filterKindName }
 
     fun requestPaste(secondaryPane: Boolean) {
@@ -207,9 +239,24 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         }
     }
 
+    LaunchedEffect(vm.browserBarAction) {
+        val action = vm.browserBarAction ?: return@LaunchedEffect
+        vm.consumeBrowserBarAction()
+        val targetSecondary = vm.dualPane && vm.activePaneSecondary
+        when (action) {
+            BrowserBarAction.ADD -> {
+                sheetSecondary = targetSecondary
+                showSheet = true
+            }
+            BrowserBarAction.PASTE -> requestPaste(targetSecondary)
+        }
+    }
+
     val handlers = remember(vm) {
         FileHandlers(
-            open = vm::openEntry,
+            open = { entry ->
+                if (entry.isDirectory) vm.openLocation(entry.location) else vm.openEntry(entry)
+            },
             openWith = vm::openWith,
             share = { vm.share(listOf(it)) },
             rename = { renameTarget = RenameTarget(it, false) },
@@ -217,7 +264,7 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             cut = { vm.setClipboard(listOf(it), true) },
             delete = { entry, forever -> deleteTarget = DeleteTarget(listOf(entry), forever, false) },
             compress = { vm.compress(listOf(it), false) },
-            extract = { entry -> extractTarget = entry to false },
+            extract = { entry -> vm.requestExtraction(entry, secondaryPane = false) },
             properties = vm::inspect,
             copyPath = vm::copyPath,
             checksum = vm::computeChecksum,
@@ -227,7 +274,9 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     }
     val secondaryHandlers = remember(vm) {
         FileHandlers(
-            open = vm::openEntry,
+            open = { entry ->
+                if (entry.isDirectory) vm.openLocation(entry.location, secondaryPane = true) else vm.openEntry(entry)
+            },
             openWith = vm::openWith,
             share = { vm.share(listOf(it)) },
             rename = { renameTarget = RenameTarget(it, true) },
@@ -235,7 +284,7 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             cut = { vm.setClipboard(listOf(it), true) },
             delete = { entry, forever -> deleteTarget = DeleteTarget(listOf(entry), forever, true) },
             compress = { vm.compress(listOf(it), true) },
-            extract = { entry -> extractTarget = entry to true },
+            extract = { entry -> vm.requestExtraction(entry, secondaryPane = true) },
             properties = vm::inspect,
             copyPath = vm::copyPath,
             checksum = vm::computeChecksum,
@@ -244,30 +293,32 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         )
     }
 
-    val crumbs = pane.location?.let(vm::pathTo) ?: emptyList()
-    val showBreadcrumb = crumbs.size > 1
-    // Multiple tabs and dual pane already name the current folder in their own
-    // headers, so the top bar only keeps the path as an address line.
-    val topBarTitle = if (vm.tabs.size > 1 || vm.dualPane) "" else pane.location?.let(vm::locationTitle) ?: "Files"
+    val activeSecondary = vm.activePaneSecondary
+    val activePane = if (activeSecondary) vm.secondary else vm.primary
+    val topBarTitle = "Window " + (if (activeSecondary) 2 else 1)
+    val topBarSubtitle = "Swipe left or right to switch windows"
+
+    val selectionSecondary = activeSecondary
+    val selectionPane = activePane
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        if (pane.selection.isNotEmpty()) {
+        if (selectionPane.selection.isNotEmpty()) {
             SelectionTopBar(
-                count = pane.selection.size,
-                onClose = { vm.clearSelection() },
-                onCopy = { vm.copySelection() },
-                onCut = { vm.cutSelection() },
+                count = selectionPane.selection.size,
+                onClose = { vm.clearSelection(selectionSecondary) },
+                onSelectAll = { vm.selectAll(selectionSecondary) },
+                onCopy = { vm.copySelection(selectionSecondary) },
+                onCut = { vm.cutSelection(selectionSecondary) },
                 onDelete = {
-                    deleteTarget = DeleteTarget(pane.selectedEntries, false, false)
+                    deleteTarget = DeleteTarget(selectionPane.selectedEntries, false, selectionSecondary)
                 },
                 onMore = { selectionMenu = true },
             ) {
                 SelectionActionsMenu(
                     expanded = selectionMenu,
                     onDismiss = { selectionMenu = false },
-                    onSelectAll = { vm.selectAll(); selectionMenu = false },
                     onCompress = {
-                        vm.compress(pane.selectedEntries)
+                        vm.compress(selectionPane.selectedEntries, selectionSecondary)
                         selectionMenu = false
                     },
                     onBatchRename = {
@@ -275,11 +326,11 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                         selectionMenu = false
                     },
                     onInspect = {
-                        pane.selectedEntries.firstOrNull()?.let(vm::inspect)
+                        selectionPane.selectedEntries.firstOrNull()?.let(vm::inspect)
                         selectionMenu = false
                     },
                     onShare = {
-                        vm.share(pane.selectedEntries)
+                        vm.share(selectionPane.selectedEntries)
                         selectionMenu = false
                     },
                 )
@@ -287,33 +338,55 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         } else {
             BrowserTopBar(
                 title = topBarTitle,
-                subtitle = pane.location?.let(vm::locationSubtitle) ?: "",
+                subtitle = topBarSubtitle,
                 onMenu = onOpenDrawer,
-                onBack = {
-                    if (!vm.goBack()) vm.navigateUp()
-                },
-                onSearch = { vm.openSearch(com.anatej.filemanager.core.SearchScope.THIS_FOLDER) },
                 onMore = { showOverflow = true },
             ) {
                 BrowserOverflowMenu(
                     expanded = showOverflow,
                     onDismiss = { showOverflow = false },
-                    onNewFolder = { showNewFolder = true; showOverflow = false },
-                    onNewFile = { showNewFile = true; showOverflow = false },
+                    onNewFolder = {
+                        newFolderSecondary = vm.dualPane && vm.activePaneSecondary
+                        showNewFolder = true
+                        showOverflow = false
+                    },
+                    onNewFile = {
+                        newFileSecondary = vm.dualPane && vm.activePaneSecondary
+                        showNewFile = true
+                        showOverflow = false
+                    },
                     onNewTab = { vm.addTab(); showOverflow = false },
                     onRefresh = { vm.refreshPane(); showOverflow = false },
                     onSort = { showOverflow = false; showSort = true },
-                    onSelectAll = { vm.selectAll(); showOverflow = false },
-                    onBookmark = { vm.addCurrentBookmark(); showOverflow = false },
-                    onCloud = { host.pickCloudFolder(); showOverflow = false },
-                    onAnalyze = { vm.primary.location?.let(vm::analyze); showOverflow = false },
-                    onDual = { vm.updateDualPane(!vm.dualPane); showOverflow = false },
+                    onFilter = { showOverflow = false; filterMenu = true },
+                    onSelectAll = {
+                        vm.selectAll(secondaryPane = vm.dualPane && vm.activePaneSecondary)
+                        showOverflow = false
+                    },
+                    onBookmark = { vm.addCurrentBookmark(vm.activePaneSecondary); showOverflow = false },
+                    onAnalyze = { vm.pane(vm.activePaneSecondary).location?.let(vm::analyze); showOverflow = false },
+                    onOrganize = { vm.openOrganizer(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
+                    onCleanup = { vm.openCleanup(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
                     onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
                     onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
                     onSettings = { vm.onSettings(); showOverflow = false },
-                    dual = vm.dualPane,
                     hidden = vm.showHidden,
                     grid = vm.gridMode,
+                )
+                FilterMenu(
+                    expanded = filterMenu,
+                    selectedKind = filterKind,
+                    onDismiss = { filterMenu = false },
+                    onSelect = { kind ->
+                        filterKindName = kind?.name
+                        filterMenu = false
+                    },
+                )
+                SortMenu(
+                    expanded = showSort,
+                    onDismiss = { showSort = false },
+                    sort = vm.sortSpec,
+                    onSort = vm::setSort,
                 )
             }
         }
@@ -328,130 +401,63 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 labelFor = vm::locationTitle,
             )
         }
-        if (showBreadcrumb) {
-            // The current folder is already named by the title (or the active tab),
-            // so the breadcrumb only lists ancestors that can be navigated to.
-            BreadcrumbBar(
-                crumbs = crumbs.dropLast(1),
-                onOpen = vm::navigateBreadcrumb,
-                onRefresh = { vm.refreshPane() },
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box {
-                ClayChip(
-                    label = filterKind?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Filter",
-                    selected = filterKind != null,
-                    onClick = { filterMenu = true },
-                    leadingIcon = Icons.Outlined.FilterList,
-                )
-                DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }, containerColor = SurfaceRaised) {
-                    DropdownMenuItem(text = { Text("All types", color = TextPrimary) }, onClick = { filterKindName = null; filterMenu = false })
-                    EntryKind.entries.filter { it != EntryKind.OTHER }.forEach { kind ->
-                        DropdownMenuItem(text = { Text(kind.name.lowercase().replaceFirstChar { it.uppercase() }, color = TextPrimary) }, onClick = { filterKindName = kind.name; filterMenu = false })
-                    }
-                }
-            }
-            Box {
-                ClayChip(
-                    label = vm.sortSpec.mode.label + if (vm.sortSpec.ascending) " ↑" else " ↓",
-                    selected = false,
-                    onClick = { showSort = true },
-                    leadingIcon = Icons.AutoMirrored.Outlined.Sort,
-                )
-                SortMenu(expanded = showSort, onDismiss = { showSort = false }, sort = vm.sortSpec, onSort = vm::setSort)
-            }
-            Spacer(Modifier.weight(1f))
-            ClayIconButton(
-                icon = if (vm.gridMode) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
-                contentDescription = if (vm.gridMode) "List view" else "Grid view",
-                onClick = { vm.updateGridMode(!vm.gridMode) },
-            )
-        }
         if (vm.clipboard != null) {
             ClipboardBar(
                 count = vm.clipboard!!.entries.size,
                 move = vm.clipboard!!.move,
-                onPaste = { requestPaste(false) },
                 onClear = vm::clearClipboard,
             )
         }
 
+        val configuration = LocalConfiguration.current
+        val columns = when {
+            configuration.screenWidthDp >= 1000 -> 5
+            configuration.screenWidthDp >= 840 -> 4
+            configuration.screenWidthDp >= 600 -> 3
+            else -> 2
+        }
+        val pagerState = rememberPagerState(
+            initialPage = if (vm.activePaneSecondary) 1 else 0,
+            pageCount = { 2 },
+        )
+        LaunchedEffect(pagerState.currentPage) {
+            vm.setActiveWindow(pagerState.currentPage == 1)
+        }
+        LaunchedEffect(activeSecondary) {
+            val target = if (activeSecondary) 1 else 0
+            if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
+        }
+
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth >= 600.dp
-            if (vm.dualPane && wide) {
-                val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                Row(Modifier.fillMaxSize()) {
-                    PaneView(
-                        vm = vm,
-                        secondary = false,
-                        handlers = handlers,
-                        showHeader = true,
-                        filterKind = filterKind,
-                        gridColumns = 1,
-                        onNewFolder = { newFolderSecondary = false; showNewFolder = true },
-                        onNewFile = { newFileSecondary = false; showNewFile = true },
-                        onPaste = { requestPaste(false) },
-                        modifier = Modifier.fillMaxWidth().weight(splitFraction),
-                    )
-                    Box(
-                        Modifier.width(28.dp).fillMaxHeight()
-                            .pointerInput(widthPx) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    splitFraction = (splitFraction + dragAmount.x / widthPx).coerceIn(0.25f, 0.75f)
-                                }
-                            }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.width(3.dp).height(54.dp).background(Gold.copy(alpha = 0.55f), MaterialTheme.shapes.small))
-                    }
-                    PaneView(
-                        vm = vm,
-                        secondary = true,
-                        handlers = secondaryHandlers,
-                        showHeader = true,
-                        filterKind = filterKind,
-                        gridColumns = 1,
-                        onNewFolder = { newFolderSecondary = true; showNewFolder = true },
-                        onNewFile = { newFileSecondary = true; showNewFile = true },
-                        onPaste = { requestPaste(true) },
-                        modifier = Modifier.fillMaxWidth().weight(1f - splitFraction),
-                    )
-                }
-            } else {
-                val configuration = LocalConfiguration.current
-                val columns = if (configuration.screenWidthDp >= 600) 3 else 2
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val pageSecondary = page == 1
                 PaneView(
                     vm = vm,
-                    secondary = false,
-                    handlers = handlers,
-                    showHeader = false,
+                    secondary = pageSecondary,
+                    handlers = if (pageSecondary) secondaryHandlers else handlers,
+                    showHeader = true,
                     filterKind = filterKind,
                     gridColumns = columns,
-                    onNewFolder = { newFolderSecondary = false; showNewFolder = true },
-                    onNewFile = { newFileSecondary = false; showNewFile = true },
-                    onPaste = { requestPaste(false) },
+                    onNewFolder = { newFolderSecondary = pageSecondary; showNewFolder = true },
+                    onNewFile = { newFileSecondary = pageSecondary; showNewFile = true },
+                    onDragActive = { dragDropActive = it; if (!it) cancelDragDrop = false },
+                    cancelDragRequested = { cancelDragDrop },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            FloatingActionButton(
-                onClick = { if (vm.clipboard != null) requestPaste(false) else showSheet = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(18.dp),
-                shape = MaterialTheme.shapes.large,
-                containerColor = Gold,
-                contentColor = LocalClayPalette.current.onAccent,
-            ) {
-                Icon(
-                    if (vm.clipboard != null) Icons.Outlined.ContentPaste else Icons.Outlined.Add,
-                    contentDescription = if (vm.clipboard != null) "Paste" else "Add",
+            if (dragDropActive) {
+                ClayFab(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = "Cancel drag and drop",
+                    onClick = { cancelDragDrop = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 92.dp),
                 )
             }
         }
@@ -461,16 +467,15 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         ClayBottomSheet(onDismissRequest = { showSheet = false }) {
             NewSheet(
                 hasClipboard = vm.clipboard != null,
-                onNewFolder = { showSheet = false; newFolderSecondary = false; showNewFolder = true },
-                onNewFile = { showSheet = false; newFileSecondary = false; showNewFile = true },
-                onPaste = { showSheet = false; requestPaste(false) },
-                onBookmark = { showSheet = false; vm.addCurrentBookmark() },
-                onCloud = { showSheet = false; host.pickCloudFolder() },
+                onNewFolder = { showSheet = false; newFolderSecondary = sheetSecondary; showNewFolder = true },
+                onNewFile = { showSheet = false; newFileSecondary = sheetSecondary; showNewFile = true },
+                onPaste = { showSheet = false; requestPaste(sheetSecondary) },
+                onBookmark = { showSheet = false; vm.addCurrentBookmark(sheetSecondary) },
                 onAnalyze = {
                     showSheet = false
-                    vm.primary.location?.let(vm::analyze)
+                    vm.pane(sheetSecondary).location?.let(vm::analyze)
                 },
-                onSelectAll = { showSheet = false; vm.selectAll() },
+                onSelectAll = { showSheet = false; vm.selectAll(sheetSecondary) },
             )
         }
     }
@@ -516,7 +521,7 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             label = "Pattern",
             initial = "{name}",
             placeholder = "{name} — use {name}, {ext}, {n}",
-            onConfirm = { pattern -> vm.batchRename(pane.selectedEntries, pattern); showBatchRename = false },
+            onConfirm = { pattern -> vm.batchRename(selectionPane.selectedEntries, pattern); showBatchRename = false },
             onDismiss = { showBatchRename = false },
         )
     }
@@ -542,21 +547,12 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             onDismiss = { deleteTarget = null },
         )
     }
-    extractTarget?.let { (entry, secondaryPane) ->
-        AnatejConfirmDialog(
-            title = "Extract archive",
-            message = "Extract ${entry.name} into a new folder here?",
-            confirmLabel = "Extract",
-            onConfirm = { vm.extract(entry, secondaryPane = secondaryPane); extractTarget = null },
-            onDismiss = { extractTarget = null },
-        )
-    }
     passwordTarget?.let { entry ->
         AnatejInputDialog(
             title = "Archive password",
             label = "Password",
             password = true,
-            onConfirm = { vm.extract(entry, it); passwordTarget = null },
+            onConfirm = { vm.requestExtraction(entry, it); passwordTarget = null },
             onDismiss = { passwordTarget = null },
         )
     }
@@ -669,20 +665,15 @@ private fun BrowserTopBar(
     title: String,
     subtitle: String,
     onMenu: () -> Unit,
-    onBack: () -> Unit,
-    onSearch: () -> Unit,
     onMore: () -> Unit,
     menuContent: @Composable () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onMenu) {
             Icon(Icons.Outlined.Menu, contentDescription = "Menu", tint = TextSecondary)
-        }
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
         }
         Column(Modifier.weight(1f)) {
             if (title.isNotBlank()) {
@@ -704,9 +695,6 @@ private fun BrowserTopBar(
                 )
             }
         }
-        IconButton(onClick = onSearch) {
-            Icon(Icons.Outlined.Search, contentDescription = "Search", tint = TextSecondary)
-        }
         Box {
             IconButton(onClick = onMore) {
                 Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
@@ -720,6 +708,7 @@ private fun BrowserTopBar(
 private fun SelectionTopBar(
     count: Int,
     onClose: () -> Unit,
+    onSelectAll: () -> Unit,
     onCopy: () -> Unit,
     onCut: () -> Unit,
     onDelete: () -> Unit,
@@ -729,6 +718,7 @@ private fun SelectionTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .background(SurfaceRaised)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -742,6 +732,17 @@ private fun SelectionTopBar(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.weight(1f),
         )
+        if (LocalConfiguration.current.screenWidthDp >= 600) {
+            TextButton(onClick = onSelectAll) {
+                Icon(Icons.Outlined.SelectAll, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Select all", color = Gold, style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            IconButton(onClick = onSelectAll) {
+                Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold)
+            }
+        }
         IconButton(onClick = onCopy) {
             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary)
         }
@@ -764,7 +765,6 @@ private fun SelectionTopBar(
 private fun SelectionActionsMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    onSelectAll: () -> Unit,
     onCompress: () -> Unit,
     onBatchRename: () -> Unit,
     onInspect: () -> Unit,
@@ -776,11 +776,6 @@ private fun SelectionActionsMenu(
         containerColor = SurfaceRaised,
         shape = MaterialTheme.shapes.medium,
     ) {
-        DropdownMenuItem(
-            text = { Text("Select all", color = TextPrimary) },
-            leadingIcon = { Icon(Icons.Outlined.SelectAll, null, tint = Gold) },
-            onClick = onSelectAll,
-        )
         DropdownMenuItem(
             text = { Text("Compress to ZIP", color = TextPrimary) },
             leadingIcon = { Icon(Icons.Outlined.Archive, null, tint = Gold) },
@@ -813,15 +808,15 @@ private fun BrowserOverflowMenu(
     onNewTab: () -> Unit,
     onRefresh: () -> Unit,
     onSort: () -> Unit,
+    onFilter: () -> Unit,
     onSelectAll: () -> Unit,
     onBookmark: () -> Unit,
-    onCloud: () -> Unit,
     onAnalyze: () -> Unit,
-    onDual: () -> Unit,
+    onOrganize: () -> Unit,
+    onCleanup: () -> Unit,
     onHidden: () -> Unit,
     onGrid: () -> Unit,
     onSettings: () -> Unit,
-    dual: Boolean,
     hidden: Boolean,
     grid: Boolean,
 ) {
@@ -835,18 +830,14 @@ private fun BrowserOverflowMenu(
         MenuItem(Icons.AutoMirrored.Outlined.NoteAdd, "New file", onClick = onNewFile)
         MenuItem(Icons.Outlined.Add, "New tab", onNewTab)
         MenuItem(Icons.Outlined.Refresh, "Refresh", onRefresh)
-        MenuItem(Icons.AutoMirrored.Outlined.Sort, "Sort and view…", onSort)
+        MenuItem(Icons.AutoMirrored.Outlined.Sort, "Sort files…", onSort)
+        MenuItem(Icons.Outlined.FilterList, "Filter by type", onFilter)
         MenuItem(Icons.Outlined.SelectAll, "Select all", onClick = onSelectAll)
         MenuItem(Icons.Outlined.BookmarkAdd, "Bookmark this folder", onClick = onBookmark)
-        MenuItem(Icons.Outlined.Cloud, "Add cloud / SD folder", onClick = onCloud)
         MenuItem(Icons.Outlined.BarChart, "Analyze this folder", onClick = onAnalyze)
+        MenuItem(Icons.AutoMirrored.Outlined.Rule, "Organize this folder", onClick = onOrganize)
+        MenuItem(Icons.Outlined.CleaningServices, "Clean up this folder", onClick = onCleanup)
         ThinMenuDivider()
-        MenuItem(
-            if (dual) Icons.Outlined.SwapHoriz else Icons.Outlined.ViewAgenda,
-            if (dual) "Dual pane on" else "Dual pane",
-            onDual,
-            trailing = if (dual) Icons.Outlined.Check else null,
-        )
         MenuItem(
             if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
             if (hidden) "Hidden files shown" else "Show hidden files",
@@ -861,6 +852,42 @@ private fun BrowserOverflowMenu(
         )
         ThinMenuDivider()
         MenuItem(Icons.Outlined.Settings, "Settings", onSettings)
+    }
+}
+
+@Composable
+private fun FilterMenu(
+    expanded: Boolean,
+    selectedKind: EntryKind?,
+    onDismiss: () -> Unit,
+    onSelect: (EntryKind?) -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceRaised,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Text(
+            "FILTER BY TYPE",
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+        DropdownMenuItem(
+            text = { Text("All types", color = TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.FilterList, null, tint = if (selectedKind == null) Gold else TextMuted) },
+            trailingIcon = { if (selectedKind == null) Icon(Icons.Outlined.Check, null, tint = Gold) },
+            onClick = { onSelect(null) },
+        )
+        EntryKind.entries.filter { it != EntryKind.OTHER }.forEach { kind ->
+            DropdownMenuItem(
+                text = { Text(kind.name.lowercase().replaceFirstChar { it.uppercase() }, color = TextPrimary) },
+                leadingIcon = { Icon(Icons.Outlined.FilterList, null, tint = if (selectedKind == kind) Gold else TextMuted) },
+                trailingIcon = { if (selectedKind == kind) Icon(Icons.Outlined.Check, null, tint = Gold) },
+                onClick = { onSelect(kind) },
+            )
+        }
     }
 }
 
@@ -1033,7 +1060,6 @@ private fun BreadcrumbBar(
 private fun ClipboardBar(
     count: Int,
     move: Boolean,
-    onPaste: () -> Unit,
     onClear: () -> Unit,
 ) {
     Row(
@@ -1059,18 +1085,8 @@ private fun ClipboardBar(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "PASTE",
-            color = Gold,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier
-                .clip(MaterialTheme.shapes.extraSmall)
-                .combinedClickable(onClick = onPaste, onLongClick = {})
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        )
         IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear clipboard", tint = TextMuted, modifier = Modifier.size(14.dp))
+            Icon(Icons.Outlined.Close, contentDescription = "Clear clipboard", tint = TextMuted, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1097,6 +1113,9 @@ private fun InlineSelectionBar(
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = { vm.selectAll(secondary) }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold, modifier = Modifier.size(16.dp))
+        }
         IconButton(onClick = { vm.copySelection(secondary) }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary, modifier = Modifier.size(16.dp))
         }
@@ -1126,6 +1145,231 @@ private fun InlineSelectionBar(
     }
 }
 
+private fun Modifier.listDragSelect(
+    vm: FileManagerViewModel,
+    secondary: Boolean,
+    entries: List<FileEntry>,
+    state: LazyListState,
+    onHaptic: () -> Unit,
+    actionLabel: String,
+    onHoldTarget: (String?) -> Unit,
+    onDragStatus: (String?) -> Unit,
+    onDragActive: (Boolean) -> Unit,
+    isCancelRequested: () -> Boolean,
+    onDragPosition: (List<FileEntry>, Offset?) -> Unit,
+    onDrop: (List<FileEntry>, Location) -> Unit,
+): Modifier = selectionDrag(vm, secondary, entries, onHaptic, actionLabel, onHoldTarget, onDragStatus, onDragActive, isCancelRequested, onDragPosition, onDrop) { position ->
+    entryAtListOffset(state, entries, position)
+}
+
+private fun Modifier.gridDragSelect(
+    vm: FileManagerViewModel,
+    secondary: Boolean,
+    entries: List<FileEntry>,
+    state: LazyGridState,
+    onHaptic: () -> Unit,
+    actionLabel: String,
+    onHoldTarget: (String?) -> Unit,
+    onDragStatus: (String?) -> Unit,
+    onDragActive: (Boolean) -> Unit,
+    isCancelRequested: () -> Boolean,
+    onDragPosition: (List<FileEntry>, Offset?) -> Unit,
+    onDrop: (List<FileEntry>, Location) -> Unit,
+): Modifier = selectionDrag(vm, secondary, entries, onHaptic, actionLabel, onHoldTarget, onDragStatus, onDragActive, isCancelRequested, onDragPosition, onDrop) { position ->
+    entryAtGridOffset(state, entries, position)
+}
+
+/**
+ * Long-press starts selection, then any items crossed while the finger stays
+ * down are added. The gesture is observed on the Initial pass so scroll and
+ * click handling remain untouched until the long press actually completes.
+ */
+private fun Modifier.selectionDrag(
+    vm: FileManagerViewModel,
+    secondary: Boolean,
+    entries: List<FileEntry>,
+    onHaptic: () -> Unit,
+    actionLabel: String,
+    onHoldTarget: (String?) -> Unit,
+    onDragStatus: (String?) -> Unit,
+    onDragActive: (Boolean) -> Unit,
+    isCancelRequested: () -> Boolean,
+    onDragPosition: (List<FileEntry>, Offset?) -> Unit,
+    onDrop: (List<FileEntry>, Location) -> Unit,
+    entryAt: (Offset) -> FileEntry?,
+): Modifier = pointerInput(vm, secondary, entries) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                if (!change.pressed) return@withTimeoutOrNull false
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                    return@withTimeoutOrNull false
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        }
+        if (early != null) return@awaitEachGesture
+
+        val start = entryAt(down.position) ?: return@awaitEachGesture
+        onHaptic()
+        var lastKey = start.location.key
+        var lastPointer = down.position
+        fun selectPath(to: Offset) {
+            val distance = (to - lastPointer).getDistance()
+            val steps = (distance / 24.dp.toPx()).toInt().coerceIn(1, 24)
+            for (step in 1..steps) {
+                val fraction = step.toFloat() / steps.toFloat()
+                val position = Offset(
+                    lastPointer.x + (to.x - lastPointer.x) * fraction,
+                    lastPointer.y + (to.y - lastPointer.y) * fraction,
+                )
+                val entry = entryAt(position) ?: continue
+                if (entry.location.key != lastKey) {
+                    lastKey = entry.location.key
+                    if (entry.location.key !in vm.pane(secondary).selection) {
+                        vm.toggleSelection(entry, secondary)
+                    }
+                }
+            }
+            lastPointer = to
+        }
+        if (start.location.key !in vm.pane(secondary).selection) {
+            vm.toggleSelection(start, secondary)
+        }
+        val holdStart = System.nanoTime()
+        var holding = true
+        var dragging = false
+        var dragEntries = emptyList<FileEntry>()
+        var lastTarget: Location? = null
+        onHoldTarget(start.location.key)
+        while (true) {
+            if (dragging && isCancelRequested()) {
+                lastTarget = null
+                break
+            }
+            val event = if (holding) {
+                val elapsed = (System.nanoTime() - holdStart) / 1_000_000L
+                val remaining = (450L - elapsed).coerceAtLeast(1L)
+                withTimeoutOrNull(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+            } else {
+                awaitPointerEvent(PointerEventPass.Initial)
+            }
+            if (event == null) {
+                holding = false
+                dragging = true
+                onHoldTarget(null)
+                onDragActive(true)
+                dragEntries = vm.pane(secondary).selectedEntries
+                onDragPosition(dragEntries, down.position)
+                onDragStatus("Drag onto a folder, then release to choose Move or Copy")
+                continue
+            }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            change.consume()
+            if (!change.pressed) break
+            val moved = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+            if (holding) {
+                if (moved) {
+                    holding = false
+                    onHoldTarget(null)
+                    selectPath(change.position)
+                    continue
+                }
+                continue
+            }
+            if (dragging) {
+                onDragPosition(dragEntries, change.position)
+                val opposite = if (secondary) change.position.x < 0f else change.position.x > size.width.toFloat()
+                val sourceKey = vm.pane(secondary).location?.key
+                val draggedKeys = dragEntries.map { it.location.key }.toSet()
+                val folderOver = if (!opposite) {
+                    entryAt(change.position)?.takeIf {
+                        it.isDirectory && it.location.key !in draggedKeys
+                    }
+                } else null
+                val target = if (opposite) vm.pane(!secondary).location else folderOver?.location
+                if (target != null && target.key != sourceKey) {
+                    lastTarget = target
+                    onDragStatus("Release over " + vm.locationTitle(target) + " to choose Move or Copy")
+                } else {
+                    lastTarget = null
+                    onDragStatus("Drag onto a folder, then release to choose Move or Copy")
+                }
+                continue
+            }
+            selectPath(change.position)
+        }
+        onHoldTarget(null)
+        onDragStatus(null)
+        onDragPosition(emptyList(), null)
+        onDragActive(false)
+        if (dragging) {
+            lastTarget?.let { onDrop(dragEntries, it) }
+        }
+    }
+}
+
+private fun entryAtListOffset(
+    state: LazyListState,
+    entries: List<FileEntry>,
+    position: Offset,
+): FileEntry? {
+    val y = position.y
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+        y >= item.offset && y <= item.offset + item.size
+    } ?: return null
+    return entries.getOrNull(info.index)
+}
+
+private fun entryAtGridOffset(
+    state: LazyGridState,
+    entries: List<FileEntry>,
+    position: Offset,
+): FileEntry? {
+    val x = position.x
+    val y = position.y
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+        x >= item.offset.x && x <= item.offset.x + item.size.width &&
+            y >= item.offset.y && y <= item.offset.y + item.size.height
+    } ?: return null
+    return entries.getOrNull(info.index)
+}
+
+@Composable
+private fun Modifier.holdRipple(active: Boolean): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (active) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, animationSpec = tween(450, easing = LinearEasing))
+        } else {
+            progress.snapTo(0f)
+        }
+    }
+    return drawWithContent {
+        drawContent()
+        val p = progress.value
+        if (p > 0f) {
+            val maxRadius = maxOf(size.width, size.height) * 0.72f
+            drawCircle(
+                color = HoldGold.copy(alpha = 0.30f * (1f - p)),
+                radius = maxRadius * p,
+                style = Stroke(width = 3.dp.toPx()),
+            )
+            drawCircle(
+                color = HoldGold.copy(alpha = 0.12f * (1f - p)),
+                radius = maxRadius * p * 0.65f,
+            )
+        }
+    }
+}
+
+private val HoldGold = Color(0xFFD9A441)
+
 @Composable
 private fun PaneView(
     vm: FileManagerViewModel,
@@ -1136,12 +1380,28 @@ private fun PaneView(
     gridColumns: Int,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
-    onPaste: () -> Unit,
+    onDragActive: (Boolean) -> Unit = {},
+    cancelDragRequested: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
     val pane = vm.pane(secondary)
     val haptics = LocalHapticFeedback.current
     val reducedMotion = LocalClayReducedMotion.current
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val hapticLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    var showPlaces by remember { mutableStateOf(false) }
+    var holdTargetKey by remember { mutableStateOf<String?>(null) }
+    var dragStatus by remember { mutableStateOf<String?>(null) }
+    var dragGhostEntries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var dragGhostPosition by remember { mutableStateOf<Offset?>(null) }
+    var listOrigin by remember { mutableStateOf(Offset.Zero) }
+    var pendingDrop by remember { mutableStateOf<Pair<List<FileEntry>, Location>?>(null) }
+    val context = LocalContext.current
+    LaunchedEffect(dragStatus) {
+        dragStatus?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+    val dragActionLabel = if (vm.dragDropMove) "Move" else "Copy"
     val visibleEntries = pane.entries.filter { filterKind == null || it.kind == filterKind }
     val useGrid = vm.gridMode
     Column(modifier) {
@@ -1149,23 +1409,83 @@ private fun PaneView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    pane.location?.let(vm::locationTitle) ?: "—",
-                    color = Gold,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        pane.location?.let(vm::locationTitle) ?: "—",
+                        color = Gold,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        pane.location?.let(vm::locationSubtitle) ?: "",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box {
+                    IconButton(onClick = { showPlaces = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.Storage, contentDescription = "Change storage for this pane", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                    }
+                    DropdownMenu(
+                        expanded = showPlaces,
+                        onDismissRequest = { showPlaces = false },
+                        containerColor = SurfaceRaised,
+                    ) {
+                        Text("Storage", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                        vm.volumes.forEach { volume ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                                        Text(formatBytes(volume.freeBytes) + " free", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Storage, null, tint = Gold) },
+                                onClick = {
+                                    showPlaces = false
+                                    vm.openLocation(volume.location, secondaryPane = secondary)
+                                },
+                            )
+                        }
+                        if (vm.bookmarks.isNotEmpty()) {
+                            ThinMenuDivider()
+                            Text("Bookmarks", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                            vm.bookmarks.forEach { bookmark ->
+                                DropdownMenuItem(
+                                    text = { Text(bookmark.label, color = TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null, tint = Gold) },
+                                    onClick = {
+                                        showPlaces = false
+                                        Location.fromKey(bookmark.key)?.let { vm.openLocation(it, secondaryPane = secondary) }
+                                    },
+                                )
+                            }
+                        }
+                        if (vm.cloudFolders.isNotEmpty()) {
+                            ThinMenuDivider()
+                            vm.cloudFolders.forEach { cloud ->
+                                DropdownMenuItem(
+                                    text = { Text(cloud.label, color = TextPrimary) },
+                                    leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
+                                    onClick = {
+                                        showPlaces = false
+                                        vm.openLocation(Location.Saf(cloud.treeUri, cloud.label), secondaryPane = secondary)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 IconButton(onClick = { vm.navigateUp(secondaryPane = secondary) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up", tint = TextMuted, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up", tint = TextMuted, modifier = Modifier.size(18.dp))
                 }
             }
-        }
-        if (pane.selection.isNotEmpty()) {
-            InlineSelectionBar(vm = vm, secondary = secondary, pane = pane)
         }
         if (pane.loading && pane.entries.isNotEmpty()) {
             LinearProgressIndicator(
@@ -1193,7 +1513,6 @@ private fun PaneView(
                             Row {
                                 TextButton(onClick = onNewFolder) { Text("New folder", color = Gold) }
                                 TextButton(onClick = onNewFile) { Text("New file", color = Gold) }
-                                if (vm.clipboard != null) TextButton(onClick = onPaste) { Text("Paste", color = Gold) }
                             }
                         }
                     } else null,
@@ -1204,8 +1523,11 @@ private fun PaneView(
                 val columns = gridColumns.coerceAtLeast(1)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 112.dp),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize()
+                        .onGloballyPositioned { listOrigin = it.positionInParent() }
+                        .gridDragSelect(vm, secondary, visibleEntries, gridState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 132.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1215,9 +1537,23 @@ private fun PaneView(
                                 entry = entry,
                                 selected = entry.location.key in pane.selection,
                                 selectionMode = pane.selection.isNotEmpty(),
+                                holdActive = holdTargetKey == entry.location.key,
                                 handlers = handlers,
-                                onOpen = { if (pane.selection.isNotEmpty()) vm.toggleSelection(entry, secondary) else vm.openEntry(entry) },
-                                onToggle = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); vm.toggleSelection(entry, secondary) },
+                                onOpen = {
+                                    if (pane.selection.isNotEmpty()) {
+                                        vm.toggleSelection(entry, secondary)
+                                    } else if (entry.isDirectory) {
+                                        vm.openLocation(entry.location, secondaryPane = secondary)
+                                    } else {
+                                        vm.openEntry(entry)
+                                    }
+                                },
+                                onToggle = {
+                                    hapticLongPress()
+                                    if (entry.location.key !in vm.pane(secondary).selection) {
+                                        vm.toggleSelection(entry, secondary)
+                                    }
+                                },
                             )
                         }
                     }
@@ -1226,8 +1562,11 @@ private fun PaneView(
 
             else -> {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 112.dp),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize()
+                        .onGloballyPositioned { listOrigin = it.positionInParent() }
+                        .listDragSelect(vm, secondary, visibleEntries, listState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 132.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(visibleEntries, key = { it.location.key }) { entry ->
@@ -1236,15 +1575,91 @@ private fun PaneView(
                                 entry = entry,
                                 selected = entry.location.key in pane.selection,
                                 selectionMode = pane.selection.isNotEmpty(),
+                                holdActive = holdTargetKey == entry.location.key,
                                 handlers = handlers,
                                 density = vm.rowDensity,
-                                onOpen = { if (pane.selection.isNotEmpty()) vm.toggleSelection(entry, secondary) else vm.openEntry(entry) },
-                                onToggle = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); vm.toggleSelection(entry, secondary) },
+                                onOpen = {
+                                    if (pane.selection.isNotEmpty()) {
+                                        vm.toggleSelection(entry, secondary)
+                                    } else if (entry.isDirectory) {
+                                        vm.openLocation(entry.location, secondaryPane = secondary)
+                                    } else {
+                                        vm.openEntry(entry)
+                                    }
+                                },
+                                onToggle = {
+                                    hapticLongPress()
+                                    if (entry.location.key !in vm.pane(secondary).selection) {
+                                        vm.toggleSelection(entry, secondary)
+                                    }
+                                },
                             )
                         }
                     }
                 }
             }
+        }
+        dragGhostPosition?.let { position ->
+            val first = dragGhostEntries.firstOrNull()
+            if (first != null) {
+                Popup(
+                    offset = IntOffset(
+                        (listOrigin.x + position.x + 18f).roundToInt(),
+                        (listOrigin.y + position.y - 82f).roundToInt(),
+                    ),
+                    properties = PopupProperties(focusable = false, clippingEnabled = false),
+                ) {
+                    Row(
+                        Modifier.clip(MaterialTheme.shapes.medium)
+                            .background(SurfaceRaised)
+                            .border(1.dp, OutlineSoft, MaterialTheme.shapes.medium)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FileGlyph(first, 34.dp)
+                        Spacer(Modifier.width(9.dp))
+                        Column {
+                            Text(first.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(
+                                if (dragGhostEntries.size > 1) dragGhostEntries.size.toString() + " items" else "1 item",
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        pendingDrop?.let { (entries, target) ->
+            AlertDialog(
+                onDismissRequest = { pendingDrop = null },
+                containerColor = SurfaceRaised,
+                shape = MaterialTheme.shapes.large,
+                title = { Text("Move or copy?", color = TextPrimary) },
+                text = {
+                    Text(
+                        "Send " + entries.size + " item(s) to " + vm.locationTitle(target) + "?",
+                        color = TextSecondary,
+                    )
+                },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = {
+                            vm.dragDrop(entries, target, secondary, move = true)
+                            vm.clearSelection(secondary)
+                            pendingDrop = null
+                        }) { Text("Move", color = Gold) }
+                        TextButton(onClick = {
+                            vm.dragDrop(entries, target, secondary, move = false)
+                            vm.clearSelection(secondary)
+                            pendingDrop = null
+                        }) { Text("Copy", color = Gold) }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDrop = null }) { Text("Cancel", color = TextMuted) }
+                },
+            )
         }
     }
 }
@@ -1255,6 +1670,7 @@ private fun ThemedFileRow(
     entry: FileEntry,
     selected: Boolean,
     selectionMode: Boolean,
+    holdActive: Boolean,
     handlers: FileHandlers,
     density: RowDensity,
     onOpen: () -> Unit,
@@ -1264,7 +1680,20 @@ private fun ThemedFileRow(
     val base = Modifier
         .fillMaxWidth()
         .clip(shape)
-        .background(if (selected) Gold.copy(alpha = 0.16f) else SurfaceRaised)
+        .background(
+            Brush.verticalGradient(
+                listOf(
+                    if (selected) Gold.copy(alpha = 0.20f) else SurfaceRaised,
+                    Surface,
+                ),
+            ),
+        )
+        .border(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) Gold.copy(alpha = 0.85f) else OutlineSoft.copy(alpha = 0.55f),
+            shape,
+        )
+        .holdRipple(holdActive)
         .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
         .combinedClickable(onClick = onOpen, onLongClick = onToggle)
         .heightIn(min = if (density == RowDensity.COMPACT) 52.dp else 60.dp)
@@ -1302,20 +1731,22 @@ private fun GridTile(
     entry: FileEntry,
     selected: Boolean,
     selectionMode: Boolean,
+    holdActive: Boolean,
     handlers: FileHandlers,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.medium
-    Column(
+    ClayCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) Gold.copy(alpha = 0.16f) else SurfaceRaised)
-            .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
-            .combinedClickable(onClick = onOpen, onLongClick = onToggle)
-            .heightIn(min = 96.dp)
-            .padding(10.dp),
+            .heightIn(min = 104.dp)
+            .holdRipple(holdActive)
+            .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
+        onClick = onOpen,
+        onLongClick = onToggle,
+        selected = selected,
+        elevation = 6.dp,
+        contentPadding = PaddingValues(10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
             FileGlyph(entry, 46.dp)
@@ -1408,7 +1839,6 @@ private fun NewSheet(
     onNewFile: () -> Unit,
     onPaste: () -> Unit,
     onBookmark: () -> Unit,
-    onCloud: () -> Unit,
     onAnalyze: () -> Unit,
     onSelectAll: () -> Unit,
 ) {
@@ -1428,7 +1858,6 @@ private fun NewSheet(
             SheetAction(Icons.Outlined.ContentCopy, "Paste", "Paste copied or cut items into this folder", onClick = onPaste)
         }
         SheetAction(Icons.Outlined.BookmarkAdd, "Bookmark this folder", "Pin it to Places on the home screen", onClick = onBookmark)
-        SheetAction(Icons.Outlined.Cloud, "Add cloud / SD folder", "Open Android's document picker", onClick = onCloud)
         SheetAction(Icons.Outlined.SelectAll, "Select all", "Start a bulk selection", onClick = onSelectAll)
         SheetAction(Icons.Outlined.BarChart, "Analyze this folder", "See what uses the most space", onClick = onAnalyze)
     }

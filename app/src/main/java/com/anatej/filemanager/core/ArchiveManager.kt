@@ -368,6 +368,74 @@ object ArchiveManager {
         count
     }
 
+    // ------------------------------------------------------ selective ZIP work
+
+    /**
+     * Extracts only the named ZIP entries. Used by space-saving batch mode;
+     * every path still passes through [safeTarget].
+     */
+    fun extractZipEntries(
+        file: File,
+        destination: File,
+        entryNames: Set<String>,
+        onProgress: (String) -> Unit = {},
+    ): Result<Int> = runCatching {
+        destination.mkdirs()
+        var count = 0
+        ZipFile(file).use { zip ->
+            zip.entries().asSequence().forEach { entry ->
+                if (entry.name !in entryNames) return@forEach
+                onProgress(entry.name)
+                val target = safeTarget(destination, entry.name) ?: return@forEach
+                if (entry.isDirectory) {
+                    target.mkdirs()
+                } else {
+                    target.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { input ->
+                        FileOutputStream(target).use { output -> input.copyTo(output, 128 * 1024) }
+                    }
+                    if (entry.time > 0L) target.setLastModified(entry.time)
+                    count++
+                }
+            }
+        }
+        count
+    }
+
+    /**
+     * Rewrites a ZIP without the removed entries into [target]. The caller keeps
+     * the original archive intact until this succeeds and replaces it.
+     */
+    fun rewriteZipWithout(
+        file: File,
+        removeNames: Set<String>,
+        target: File,
+        onProgress: (String) -> Unit = {},
+    ): Result<Int> = runCatching {
+        target.parentFile?.mkdirs()
+        var remaining = 0
+        ZipFile(file).use { zip ->
+            ZipOutputStream(FileOutputStream(target)).use { out ->
+                zip.entries().asSequence().forEach { entry ->
+                    if (entry.name in removeNames) return@forEach
+                    onProgress(entry.name)
+                    val copy = ZipEntry(entry.name)
+                    if (entry.time > 0L) copy.time = entry.time
+                    if (entry.isDirectory) {
+                        out.putNextEntry(copy)
+                        out.closeEntry()
+                    } else {
+                        out.putNextEntry(copy)
+                        zip.getInputStream(entry).use { input -> input.copyTo(out, 128 * 1024) }
+                        out.closeEntry()
+                        remaining++
+                    }
+                }
+            }
+        }
+        remaining
+    }
+
     fun suggestedExtractName(archive: File): String {
         val name = archive.name
         val lower = name.lowercase(Locale.ROOT)

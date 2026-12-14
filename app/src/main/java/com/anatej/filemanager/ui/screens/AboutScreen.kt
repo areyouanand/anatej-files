@@ -100,7 +100,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "A local-first file manager with tabs, dual pane, archives, a recycle bin, " +
+                    "A local-first file manager with tabs, two swipeable windows, archives, a recycle bin, " +
                         "storage analysis, app backups and a soft, accessible claymorphism " +
                         "design language.",
                     color = TextSecondary,
@@ -113,7 +113,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
             SectionLabel("What is inside")
             Spacer(Modifier.height(8.dp))
             AnatejCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-                AboutBullet("Local, SD and USB browsing with tabs and dual pane")
+                AboutBullet("Local, SD and USB browsing with tabs and two swipeable windows")
                 AboutBullet("Root explorer through su on rooted devices")
                 AboutBullet("SAF cloud folders plus FTP, FTPS, SFTP, SMB and WebDAV")
                 AboutBullet("ZIP, 7z, TAR, gzip, bzip2, xz and RAR archives")

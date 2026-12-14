@@ -211,7 +211,7 @@ private fun AnalyzerContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            ClayCard {
+            ClayCard(Modifier.fillMaxWidth()) {
                 SectionLabel("Total size")
                 Spacer(Modifier.size(4.dp))
                 Text(

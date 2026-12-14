@@ -148,18 +148,19 @@ fun SearchScreen(vm: FileManagerViewModel) {
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SearchToggle("Names", !content) { content = false; vm.updateSearchContent(false) }
-            Spacer(Modifier.width(7.dp))
             SearchToggle("Names + text", content) { content = true; vm.updateSearchContent(true) }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showFilters = true }) {
-                Icon(Icons.Outlined.FilterList, null, tint = if (vm.searchFilters.active) Gold else TextMuted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Filters", color = if (vm.searchFilters.active) Gold else TextMuted)
+            SearchToggle("Regex", vm.searchUseRegex) { vm.updateSearchUseRegex(!vm.searchUseRegex) }
+            SearchToggle("Archives", vm.searchArchives) {
+                val next = !vm.searchArchives
+                if (next) content = true
+                vm.updateSearchArchives(next)
             }
+            SearchToggle("Filters", vm.searchFilters.active || vm.searchExclude.isNotBlank()) { showFilters = true }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Searching $root", color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -188,6 +189,7 @@ fun SearchScreen(vm: FileManagerViewModel) {
 
     if (showFilters) {
         var draft by remember { mutableStateOf(vm.searchFilters) }
+        var draftExclude by remember { mutableStateOf(vm.searchExclude) }
         val dayStart = remember { System.currentTimeMillis() / 86_400_000L * 86_400_000L }
         AlertDialog(
             onDismissRequest = { showFilters = false },
@@ -208,6 +210,13 @@ fun SearchScreen(vm: FileManagerViewModel) {
                             FilterChip(selected = draft.modifiedAfter == cutoff, onClick = { draft = draft.copy(modifiedAfter = cutoff) }, label = { Text(label) })
                         }
                     }
+                    AnatejTextField(
+                        value = draftExclude,
+                        onValueChange = { draftExclude = it },
+                        label = "Exclude patterns",
+                        placeholder = "*.tmp, node_modules",
+                        singleLine = true,
+                    )
                     Text("Minimum size", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Any size" to 0L, "10 MB" to 10_000_000L, "100 MB" to 100_000_000L, "1 GB" to 1_000_000_000L).forEach { (label, size) ->
@@ -216,8 +225,8 @@ fun SearchScreen(vm: FileManagerViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.updateSearchFilters(draft); showFilters = false }) { Text("Apply", color = Gold) } },
-            dismissButton = { TextButton(onClick = { draft = SearchFilters(); vm.updateSearchFilters(draft); showFilters = false }) { Text("Clear", color = TextMuted) } },
+            confirmButton = { TextButton(onClick = { vm.updateSearchExclude(draftExclude); vm.updateSearchFilters(draft); showFilters = false }) { Text("Apply", color = Gold) } },
+            dismissButton = { TextButton(onClick = { draft = SearchFilters(); draftExclude = ""; vm.updateSearchExclude(""); vm.updateSearchFilters(draft); showFilters = false }) { Text("Clear", color = TextMuted) } },
         )
     }
 }

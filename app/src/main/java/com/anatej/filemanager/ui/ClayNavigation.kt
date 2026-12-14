@@ -41,8 +41,8 @@ data class ClayBottomItem(
 @Composable
 fun ClayBottomBar(items: List<ClayBottomItem>, modifier: Modifier = Modifier) {
     val palette = LocalClayPalette.current
-    ClayCard(modifier = modifier, contentPadding = PaddingValues(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    ClayCard(modifier = modifier, contentPadding = PaddingValues(5.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items.forEach { item -> ClayBottomItemView(item, palette, Modifier.weight(1f)) }
         }
     }
@@ -52,11 +52,11 @@ fun ClayBottomBar(items: List<ClayBottomItem>, modifier: Modifier = Modifier) {
 private fun ClayBottomItemView(item: ClayBottomItem, palette: com.anatej.filemanager.ui.theme.ClayPalette, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(16.dp)
     val tint = if (item.selected) palette.accentDeep else palette.textMuted
     Column(
         modifier
-            .heightIn(min = 58.dp)
+            .heightIn(min = 52.dp)
             .clayPressScale(pressed, 0.95f)
             .clip(shape)
             .background(if (item.selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceRaised)
@@ -72,8 +72,8 @@ private fun ClayBottomItemView(item: ClayBottomItem, palette: com.anatej.fileman
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(27.dp), contentAlignment = Alignment.Center) {
-            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(22.dp))
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(19.dp))
         }
         Text(item.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }

@@ -1,12 +1,13 @@
-# Handoff — Anatej Files 1.2.0
+# Handoff — Anatej Files 1.3.0
 
-**Date:** 2026-12-11
-**Workspace:** `F:\AI stuff\Anatej File Manager`
+**Date:** 2026-12-15
+**Workspace:** `/mnt/NewVolume/AI stuff/Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
 **License:** GPL-3.0
-**Status:** debug + release builds green, 46 JVM tests green. The debug build was installed and
-launched on the CPH2841 (Android 17). The phone was taken away before the final UI pass could be
-installed and re-checked on hardware.
+**Status:** v1.3.0 release source. Debug/release builds and lint green, 90 JVM tests green.
+Verified on the OnePlus Pad OPD2203 (Android 15) for swipe windows, path restore, cross-window
+copy/cut/paste, drag-select, drag/drop, archive preflight, theme controls, and the new launcher
+icon.
 
 ---
 
@@ -21,7 +22,7 @@ The working tree now includes a broad usability pass:
 - Searchable settings, editable remote connections with retry/error states, responsive dual-pane split, row density, larger touch targets, and reduced-motion support.
 - New `SearchFiltersTest` and `SearchEngineTest` suites. `testDebugUnitTest`, `assembleDebug`, and `lintDebug` pass.
 
-The overhaul has not yet been installed and exercised on hardware.
+The overhaul has been exercised on the OnePlus Pad OPD2203 (Android 15) and is shipping in v1.3.0.
 
 ### Claymorphism redesign
 
@@ -30,7 +31,22 @@ The overhaul has not yet been installed and exercised on hardware.
 - Reworked Home, Browser, Search, Settings, Operations, Library, Analyzer, Trash, Apps, About, drawer, and viewers around the shared clay system.
 - Added a non-blocking task tray with detailed byte progress, speed, ETA, cancellation, and history.
 - Added reduced-motion-aware transitions/list entrances, contrast tests, and large-font/touch-target improvements.
-- Added a persistent System / Light / Dark theme setting with a matching dark clay palette, dynamic system bars, and a dark launch theme.
+- Added a persistent System / Light / Dark / Scheduled theme setting with a matching dark clay palette, dynamic system bars, and a dark launch theme.
+- Added six clay accent palettes, Material You dynamic accents on Android 12+, AMOLED dark, high contrast, shadow-depth controls, live theme preview, quick theme toggle, theme-aware file colors, and theme settings export/import.
+- Added persistent operation history across restarts.
+- Added advanced search: glob patterns, regex, exclusions, and bounded archive-text search.
+- Added recursive organization with folder-structure preservation and built-in presets.
+- Added Cleanup tools for duplicates, empty folders, large files, and old files.
+- Dual-pane improvements: right-pane folder navigation no longer redirects to the left pane, per-pane storage/volume picker, per-pane add/paste controls, active-pane back history, responsive per-pane grid columns, clearer divider, and pane-aware create/bookmark/analyze actions.
+- Added extended-hold drag and drop onto folders with a gold item ripple, a ghost preview following the finger, Move/Copy choice on drop, a cancel FAB, and transfer progress.
+- Improved multi-select drag across items with path sampling, removed the layout-shifting drag hint row in favor of toasts and overlays, and moved Filter/Sort/Grid controls into the three-dot menu.
+- Added a preview-first file organizer with type, extension, date, and size strategies; move/copy; hidden-file and conflict controls; source-folder picker; browser overflow entry; and progress/history integration.
+- Tablet audit on OPD2203 fixed dark sheet scrims, duplicate selection bars, selection-mode FAB overlap, palette-aware dark shadows and glyph borders, responsive tablet grid columns, drawer navigation inset, and sheet expansion.
+- Added archive extraction preflight: extracted-size estimate, free-space and safety-margin checks, high-compression warning, optional delete-after-extract, and guarded space-saving batch extraction for local ZIPs (extract batch, rewrite remaining archive with atomic replace).
+- Compacted the floating bottom bar and separated the Add/Paste FAB beside it as a matching clay surface; removed duplicate paste buttons and removed the duplicate top-bar back arrow and window-header add button, and enlarged the clipboard clear button.
+- Browser now uses two full-width swipeable windows instead of side-by-side dual pane; edge-swipe drawer is disabled in Files, both window paths and the active window are restored on launch, and copy/cut/paste works between windows.
+- Added `ArchiveSpacePlannerTest`; unit suite is now 90 tests.
+- Replaced the launcher icon with a gold/blue overlapping-window icon (Chroma1-HD Q8 via ComfyUI, seed 51), packaged as adaptive icon foreground PNGs across densities plus a vector background. The monochrome layer was omitted so launchers keep the color artwork when themed icons are enabled.
 
 ### Post-release safety and navigation pass
 
@@ -91,28 +107,33 @@ adb install -r -g "app/build/outputs/apk/debug/app-debug.apk"
 ## 3. Build and test status
 
 ```bash
-./gradlew :app:testDebugUnitTest   # 38 tests, 0 failures
-./gradlew :app:assembleDebug       # BUILD SUCCESSFUL
-./gradlew :app:assembleRelease     # BUILD SUCCESSFUL, R8 + resource shrinking
-./gradlew :app:lintDebug           # BUILD SUCCESSFUL (warnings only)
+./gradlew testDebugUnitTest        # 90 tests, 0 failures
+./gradlew assembleDebug            # BUILD SUCCESSFUL
+./gradlew assembleRelease          # BUILD SUCCESSFUL, R8 + resource shrinking
+./gradlew lintDebug                # BUILD SUCCESSFUL (warnings only)
 ```
 
 Artifacts:
 
 ```
-app/build/outputs/apk/debug/app-debug.apk                 (~72 MB, debug, signed)
-app/build/outputs/apk/release/app-release-unsigned.apk   (~11.6 MB, unsigned)
+app/build/outputs/apk/debug/app-universal-debug.apk
+app/build/outputs/apk/release/app-universal-release.apk
+app/build/outputs/apk/release/app-arm64-v8a-release.apk
+app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+app/build/outputs/apk/release/app-x86_64-release.apk
 ```
 
 The debug APK is large because debug does not shrink and bundles BouncyCastle, sshj, jcifs-ng,
-OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
+OkHttp, Commons Compress and junrar. Release builds use R8 and resource shrinking; ABI splits
+plus a universal APK are produced. Release signing uses the production Anatej key through
+`keystore.properties` (never commit the keystore or passwords).
 
 ## 4. Feature map
 
 | Area | Implementation |
 |---|---|
 | Local/SD/USB browsing | `core/FileRepository.kt`, `StorageVolumes.kt` |
-| Tabs, dual pane, selection, operations | `FileManagerViewModel.kt`, `ui/screens/BrowserScreen.kt` |
+| Tabs, swipe windows, selection, operations | `FileManagerViewModel.kt`, `ui/screens/BrowserScreen.kt` |
 | Root browsing | `core/RootShell.kt` (`su` + toybox listing parser) |
 | SAF cloud folders | `DocumentFile` branch in `FileRepository.kt` |
 | FTP/FTPS, SFTP, SMB, WebDAV | `core/RemoteClients.kt` |
@@ -139,7 +160,7 @@ OkHttp, Commons Compress and junrar. Release R8 reduces it to ~11.6 MB.
 8. Recycle bin: local + remote delete, restore, empty.
 9. Encryption: large file round trip, wrong password, cleanup.
 10. Clay screens, bottom navigation, More sheet, task tray, large font, and reduced motion on hardware.
-11. Dual pane portrait/landscape, tab add/close, back stack.
+11. Two swipeable windows, window path restore on launch, tab add/close, back stack.
 
 ## 6. Known limitations / security notes
 

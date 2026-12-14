@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
@@ -42,7 +45,9 @@ import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.formatBytes
+import androidx.compose.ui.graphics.luminance
 import com.anatej.filemanager.ui.theme.Gold
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
@@ -56,6 +61,7 @@ fun AppDrawer(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
+    onToggleTheme: () -> Unit,
 ) {
     val volume = vm.volumes.firstOrNull()
     ModalDrawerSheet(
@@ -69,6 +75,7 @@ fun AppDrawer(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -163,11 +170,18 @@ fun AppDrawer(
             }
 
             Spacer(Modifier.height(16.dp))
+            val dark = LocalClayPalette.current.background.luminance() < 0.5f
+            DrawerItem(
+                if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                if (dark) "Switch to light" else "Switch to dark",
+                onToggleTheme,
+                onClose,
+            )
             DrawerItem(Icons.Outlined.Settings, "Settings", onOpenSettings, onClose)
             DrawerItem(Icons.Outlined.Info, "About", onOpenAbout, onClose)
             Spacer(Modifier.height(20.dp))
             Text(
-                "Anatej Files 1.0.0 · GPL-3.0",
+                "Anatej Files ${BuildConfig.VERSION_NAME} · GPL-3.0",
                 color = TextMuted,
                 style = MaterialTheme.typography.labelSmall,
             )

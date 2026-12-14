@@ -62,7 +62,12 @@ fun CollectionScreen(vm: FileManagerViewModel) {
             else -> collection.entries.sortedBy { it.name.lowercase() }
         }
     }
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
+    val columns = when {
+        LocalConfiguration.current.screenWidthDp >= 1000 -> 5
+        LocalConfiguration.current.screenWidthDp >= 840 -> 4
+        LocalConfiguration.current.screenWidthDp >= 600 -> 3
+        else -> 2
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
