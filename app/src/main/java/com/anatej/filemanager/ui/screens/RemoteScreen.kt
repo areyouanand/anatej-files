@@ -2,7 +2,6 @@ package com.anatej.filemanager.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,16 +31,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,24 +50,27 @@ import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.RemoteProfile
 import com.anatej.filemanager.core.RemoteType
 import com.anatej.filemanager.ui.AnatejTextField
+import com.anatej.filemanager.ui.ClayBottomSheet
+import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayDropdownItem
+import com.anatej.filemanager.ui.ClayDropdownMenu
+import com.anatej.filemanager.ui.ClayIconButton
+import com.anatej.filemanager.ui.ClayScreenHeader
+import com.anatej.filemanager.ui.ClayTextButton
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.PrimaryButton
-import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.theme.Gold
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
 import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteScreen(vm: FileManagerViewModel) {
     var showForm by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<RemoteProfile?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     Column(
         Modifier
@@ -83,25 +78,26 @@ fun RemoteScreen(vm: FileManagerViewModel) {
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { vm.navigateBack() }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextMuted)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Remote storage", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "FTP, FTPS, SFTP, SMB and WebDAV",
-                    color = TextMuted,
-                    style = MaterialTheme.typography.labelSmall,
+        ClayScreenHeader(
+            title = "Remote storage",
+            subtitle = "FTP, FTPS, SFTP, SMB and WebDAV",
+            navigationIcon = {
+                ClayIconButton(
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = { vm.navigateBack() },
+                    tint = TextMuted,
                 )
-            }
-            IconButton(onClick = { editingProfile = null; showForm = true }) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add connection", tint = Gold)
-            }
-        }
+            },
+            actions = {
+                ClayIconButton(
+                    icon = Icons.Outlined.Add,
+                    contentDescription = "Add connection",
+                    onClick = { editingProfile = null; showForm = true },
+                    tint = Gold,
+                )
+            },
+        )
 
         if (vm.remoteProfiles.isEmpty()) {
             EmptyState(
@@ -145,12 +141,9 @@ fun RemoteScreen(vm: FileManagerViewModel) {
     }
 
     if (showForm) {
-        ModalBottomSheet(
+        ClayBottomSheet(
             onDismissRequest = { showForm = false },
-            sheetState = sheetState,
-            containerColor = Surface,
-            contentColor = TextPrimary,
-            shape = MaterialTheme.shapes.extraLarge,
+            title = if (editingProfile == null) "New connection" else "Edit connection",
         ) {
             RemoteForm(
                 initial = editingProfile,
@@ -175,93 +168,95 @@ private fun RemoteRow(
     onDisconnect: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(Surface.copy(alpha = 0.55f))
-            .border(1.dp, OutlineSoft.copy(alpha = 0.5f), MaterialTheme.shapes.medium)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ClayCard(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Gold.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (profile.type == RemoteType.SMB) Icons.Outlined.Lan else Icons.Outlined.Cloud,
-                contentDescription = null,
-                tint = Gold,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                profile.label,
-                color = TextPrimary,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "${profile.type.label} · ${profile.username}@${profile.host}:${profile.port}",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                profile.basePath,
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            error?.let {
-                Text(it, color = com.anatej.filemanager.ui.theme.Rose, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = onRetry) { Text("Retry", color = Gold) }
-            }
-        }
-        Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "Actions", tint = TextMuted, modifier = Modifier.size(17.dp))
-            }
-            DropdownMenu(
-                expanded = menu,
-                onDismissRequest = { menu = false },
-                containerColor = SurfaceRaised,
-                shape = MaterialTheme.shapes.medium,
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Gold.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
             ) {
-                DropdownMenuItem(
-                    text = { Text("Edit", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = Gold) },
-                    onClick = { menu = false; onEdit() },
+                Icon(
+                    if (profile.type == RemoteType.SMB) Icons.Outlined.Lan else Icons.Outlined.Cloud,
+                    contentDescription = null,
+                    tint = Gold,
+                    modifier = Modifier.size(21.dp),
                 )
-                DropdownMenuItem(
-                    text = { Text("Retry connection", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = Gold) },
-                    onClick = { menu = false; onRetry() },
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile.label,
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                DropdownMenuItem(
-                    text = { Text("Open", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = Gold) },
-                    onClick = { menu = false; onOpen() },
+                Text(
+                    "${profile.type.label} · ${profile.username}@${profile.host}:${profile.port}",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                DropdownMenuItem(
-                    text = { Text("Disconnect", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
-                    onClick = { menu = false; onDisconnect() },
+                Text(
+                    profile.basePath,
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                DropdownMenuItem(
-                    text = { Text("Remove", color = com.anatej.filemanager.ui.theme.Rose) },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = com.anatej.filemanager.ui.theme.Rose) },
-                    onClick = { menu = false; onDelete() },
+                error?.let {
+                    Text(it, color = LocalClayPalette.current.danger, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    ClayTextButton(text = "Retry", onClick = onRetry)
+                }
+            }
+            Box {
+                ClayIconButton(
+                    icon = Icons.Outlined.MoreVert,
+                    contentDescription = "Actions",
+                    onClick = { menu = true },
+                    tint = TextMuted,
                 )
+                ClayDropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                ) {
+                    ClayDropdownItem(
+                        text = "Edit",
+                        leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = Gold) },
+                        onClick = { menu = false; onEdit() },
+                    )
+                    ClayDropdownItem(
+                        text = "Retry connection",
+                        leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = Gold) },
+                        onClick = { menu = false; onRetry() },
+                    )
+                    ClayDropdownItem(
+                        text = "Open",
+                        leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = Gold) },
+                        onClick = { menu = false; onOpen() },
+                    )
+                    ClayDropdownItem(
+                        text = "Disconnect",
+                        leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
+                        onClick = { menu = false; onDisconnect() },
+                    )
+                    ClayDropdownItem(
+                        text = "Remove",
+                        leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = LocalClayPalette.current.danger) },
+                        textColor = LocalClayPalette.current.danger,
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
             }
         }
     }
@@ -284,11 +279,9 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(bottom = 30.dp),
+            .padding(top = 8.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        SectionLabel(if (initial == null) "New connection" else "Edit connection")
-        Spacer(Modifier.height(4.dp))
         Box {
             Row(
                 modifier = Modifier
@@ -296,21 +289,19 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
                     .clip(MaterialTheme.shapes.medium)
                     .background(SurfaceRaised.copy(alpha = 0.6f))
                     .border(1.dp, OutlineSoft, MaterialTheme.shapes.medium)
-                    .clickable { typeMenu = true }
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                    .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(type.label, color = TextPrimary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Text("CHANGE", color = Gold, style = MaterialTheme.typography.labelSmall)
+                ClayTextButton(text = "Change", onClick = { typeMenu = true })
             }
-            DropdownMenu(
+            ClayDropdownMenu(
                 expanded = typeMenu,
                 onDismissRequest = { typeMenu = false },
-                containerColor = SurfaceRaised,
             ) {
                 RemoteType.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label, color = TextPrimary) },
+                    ClayDropdownItem(
+                        text = option.label,
                         onClick = {
                             type = option
                             port = option.defaultPort.toString()
@@ -354,7 +345,10 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
             placeholder = "/",
         )
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PrimaryButton(
                 text = "Save connection",
                 enabled = host.isNotBlank(),
@@ -375,15 +369,7 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
                     )
                 },
             )
-            Text(
-                "Cancel",
-                color = Gold,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.medium)
-                    .clickable(onClick = onCancel)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            )
+            ClayTextButton(text = "Cancel", onClick = onCancel)
         }
     }
 }

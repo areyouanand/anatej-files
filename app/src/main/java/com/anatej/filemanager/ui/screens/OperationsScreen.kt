@@ -26,10 +26,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +46,8 @@ import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayDialog
 import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayScreenHeader
+import com.anatej.filemanager.ui.ClayTextButton
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
@@ -61,17 +61,23 @@ fun OperationsScreen(vm: FileManagerViewModel) {
     val reducedMotion = LocalClayReducedMotion.current
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 4.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Operations", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
-                Text("Transfers, failures and retries", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-            }
-            if (vm.operationHistory.isNotEmpty()) {
-                TextButton(onClick = { confirmClear = true }, enabled = vm.operation == null) { Text("Clear", color = palette.accentDeep) }
-            }
-        }
+        ClayScreenHeader(
+            title = "Operations",
+            navigationIcon = {
+                ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
+            },
+            actions = if (vm.operationHistory.isNotEmpty()) {
+                {
+                    ClayTextButton(
+                        text = "Clear",
+                        onClick = { confirmClear = true },
+                        enabled = vm.operation == null,
+                    )
+                }
+            } else {
+                null
+            },
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -79,7 +85,7 @@ fun OperationsScreen(vm: FileManagerViewModel) {
             ClayChip("All", filter == null, { filter = null })
             ClayChip("Running", filter == OperationStatus.RUNNING, { filter = OperationStatus.RUNNING })
             ClayChip("Failed", filter == OperationStatus.FAILED, { filter = OperationStatus.FAILED })
-            ClayChip("Done", filter == OperationStatus.COMPLETED, { filter = OperationStatus.COMPLETED })
+            ClayChip("Completed", filter == OperationStatus.COMPLETED, { filter = OperationStatus.COMPLETED })
         }
         if (visible.isEmpty()) {
             EmptyState(
@@ -89,7 +95,7 @@ fun OperationsScreen(vm: FileManagerViewModel) {
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp, 8.dp, 32.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(visible, key = { it.id }) { record ->
@@ -142,11 +148,11 @@ private fun OperationCard(vm: FileManagerViewModel, record: OperationRecord) {
                 Text(record.status.name.lowercase().replaceFirstChar { it.uppercase() }, color = tint, style = MaterialTheme.typography.labelMedium)
             }
             if ((record.status == OperationStatus.FAILED || record.status == OperationStatus.CANCELLED) && vm.canRetryOperation(record.id)) {
-                TextButton(onClick = { vm.retryOperation(record.id) }) {
-                    Icon(Icons.Outlined.Refresh, null, tint = palette.accentDeep, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Retry", color = palette.accentDeep)
-                }
+                ClayTextButton(
+                    text = "Retry",
+                    onClick = { vm.retryOperation(record.id) },
+                    icon = Icons.Outlined.Refresh,
+                )
             }
         }
         Text(record.detail, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall)

@@ -1,13 +1,25 @@
-# Handoff — Anatej Files 1.3.0
+# Handoff — Anatej Files 1.4.0
 
 **Date:** 2026-12-15
 **Workspace:** `/mnt/NewVolume/AI stuff/Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
 **License:** GPL-3.0
-**Status:** v1.3.0 release source. Debug/release builds and lint green, 90 JVM tests green.
-Verified on the OnePlus Pad OPD2203 (Android 15) for swipe windows, path restore, cross-window
-copy/cut/paste, drag-select, drag/drop, archive preflight, theme controls, and the new launcher
-icon.
+**Status:** v1.4.0 release source. Debug/release builds and lint green, 90 JVM tests green.
+Signed release verified on the OnePlus Pad OPD2203 (Android 15), including no-shift measurements
+(all items and bars 0 px delta) and the update-flow code path (install itself still to be verified
+on device).
+
+---
+
+## 1.4.0 changes
+
+- UI redesign on clay: single-home actions, More sheet, grouped Settings, and Home rearrangement (storage hero, recent files, categories, Home tools row).
+- Unslop pass across the UI.
+- Vector launcher icon: lavender adaptive foreground/background with the monochrome layer kept for themed icons.
+- In-app update check from GitHub releases in About (release builds only): downloads `app-universal-release.apk`, verifies SHA-256 against `SHA256SUMS.txt`, and installs over the existing app.
+- No-shift layout: reserved selection bar, fixed FAB slot, and stable tabs/refresh/copy/paste; all items and bars measured at 0 px delta.
+- Animations: sliding bottom-bar selection pill, FAB fade/scale, staggered Home appearance, and reduced-motion fallbacks.
+- Known limitations: Cleanup **Change source** opens the Files screen until a cleanup folder picker exists; the Home bottom gap is reserved for the FAB slot; SFTP key authentication is not implemented (password auth only; see §6 for the rest).
 
 ---
 
@@ -171,6 +183,8 @@ plus a universal APK are produced. Release signing uses the production Anatej ke
 - SMB share discovery is not implemented; enter a share path.
 - FTP server mode, casting, widgets and cloud sync accounts are not implemented.
 - Remote thumbnails are skipped; full images download on demand.
+- Cleanup **Change source** opens the Files screen until a dedicated cleanup folder picker exists.
+- The Home bottom gap is reserved for the floating FAB slot.
 - Test suite is JVM-only. Compose UI, SAF, root, remote clients and media need a device/emulator.
 - No professional security audit.
 

@@ -2,16 +2,16 @@ package com.anatej.filemanager.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
-import androidx.compose.ui.unit.dp
 
 /**
- * Large, soft corner language for clay. Even the smallest shape keeps a
- * 16dp radius so controls never read as flat rectangles.
+ * Large, soft corner language for clay, driven by [ClaySpec]'s radius scale.
+ * Even the smallest shape keeps a generous radius so controls never read as
+ * flat rectangles.
  */
 val ClayShapes = Shapes(
-    extraSmall = RoundedCornerShape(16.dp),
-    small = RoundedCornerShape(20.dp),
-    medium = RoundedCornerShape(24.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(ClaySpec.Default.cornerSmall),
+    small = RoundedCornerShape(ClaySpec.Default.cornerSmall),
+    medium = RoundedCornerShape(ClaySpec.Default.cornerMedium),
+    large = RoundedCornerShape(ClaySpec.Default.cornerLarge),
+    extraLarge = RoundedCornerShape(ClaySpec.Default.cornerExtraLarge),
 )

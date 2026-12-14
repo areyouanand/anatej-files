@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -22,9 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +41,7 @@ import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayIconButton
+import com.anatej.filemanager.ui.ClayScreenHeader
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.LoadingLine
@@ -70,36 +68,32 @@ fun CollectionScreen(vm: FileManagerViewModel) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Library", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    collection.title + " · " + collection.entries.size + " items · " + formatBytes(collection.entries.sumOf { it.size }),
-                    color = palette.textMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
+        ClayScreenHeader(
+            title = "Library",
+            subtitle = collection.title + " · " + collection.entries.size + (if (collection.entries.size == 1) " item · " else " items · ") + formatBytes(collection.entries.sumOf { it.size }),
+            navigationIcon = {
+                ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
+            },
+            actions = {
+                ClayChip(
+                    label = listOf("Name", "Date", "Size")[sortMode],
+                    selected = false,
+                    onClick = { sortMode = (sortMode + 1) % 3 },
+                    leadingIcon = Icons.AutoMirrored.Outlined.Sort,
                 )
-            }
-            ClayChip(
-                label = listOf("Name", "Date", "Size")[sortMode],
-                selected = false,
-                onClick = { sortMode = (sortMode + 1) % 3 },
-                leadingIcon = Icons.AutoMirrored.Outlined.Sort,
-            )
-        }
+            },
+        )
         when {
             collection.loading -> LoadingLine("Collecting files…")
             collection.entries.isEmpty() -> EmptyState(
                 Icons.Outlined.FolderOpen,
-                "Nothing here yet",
-                "Files of this type will appear once the system has indexed them.",
+                "No files",
+                "Files of this type appear here once indexed.",
             )
             mediaGrid -> LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp, 6.dp, 32.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -107,7 +101,7 @@ fun CollectionScreen(vm: FileManagerViewModel) {
             }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp, 6.dp, 32.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(sorted, key = { it.location.key }) { entry -> CollectionRow(entry) { vm.openEntry(entry) } }

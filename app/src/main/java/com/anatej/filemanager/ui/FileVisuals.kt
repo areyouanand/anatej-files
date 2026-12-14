@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.ThumbnailLoader
-import com.anatej.filemanager.ui.theme.Gold
+import com.anatej.filemanager.ui.theme.ClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClaySpec
 
@@ -55,36 +55,25 @@ fun fileIcon(entry: FileEntry): ImageVector = when (entry.kind) {
     EntryKind.OTHER -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
-@Composable
-fun fileTintForKind(kind: EntryKind): Color {
-    val palette = LocalClayPalette.current
-    val dark = palette.background.luminance() < 0.5f
-    return if (dark) {
-        when (kind) {
-            EntryKind.FOLDER -> palette.accentDeep
-            EntryKind.IMAGE -> Color(0xFFF48FB1)
-            EntryKind.VIDEO -> Color(0xFFB39DDB)
-            EntryKind.AUDIO -> Color(0xFF4DD0E1)
-            EntryKind.DOCUMENT -> Color(0xFFFFB74D)
-            EntryKind.ARCHIVE -> Color(0xFFA995F0)
-            EntryKind.APK -> Color(0xFF81C784)
-            EntryKind.TEXT -> Color(0xFF90CAF9)
-            EntryKind.OTHER -> Color(0xFFB0BEC5)
-        }
-    } else {
-        when (kind) {
-            EntryKind.FOLDER -> palette.accentDeep
-            EntryKind.IMAGE -> Color(0xFFC2185B)
-            EntryKind.VIDEO -> Color(0xFF6A4CC4)
-            EntryKind.AUDIO -> Color(0xFF007A8A)
-            EntryKind.DOCUMENT -> Color(0xFFB26A00)
-            EntryKind.ARCHIVE -> Color(0xFF6B46C1)
-            EntryKind.APK -> Color(0xFF2E7D32)
-            EntryKind.TEXT -> Color(0xFF1565C0)
-            EntryKind.OTHER -> Color(0xFF546E7A)
-        }
-    }
+/**
+ * Palette-aware file-kind tint. Resolves against the palette's light or dark
+ * semantic tint tokens so high-contrast, AMOLED and accented themes all flow
+ * through the palette.
+ */
+fun fileKindTint(kind: EntryKind, palette: ClayPalette): Color = when (kind) {
+    EntryKind.FOLDER -> palette.accentDeep
+    EntryKind.IMAGE -> palette.fileImageTint
+    EntryKind.VIDEO -> palette.fileVideoTint
+    EntryKind.AUDIO -> palette.fileAudioTint
+    EntryKind.DOCUMENT -> palette.fileDocumentTint
+    EntryKind.ARCHIVE -> palette.fileArchiveTint
+    EntryKind.APK -> palette.fileApkTint
+    EntryKind.TEXT -> palette.fileTextTint
+    EntryKind.OTHER -> palette.fileOtherTint
 }
+
+@Composable
+fun fileTintForKind(kind: EntryKind): Color = fileKindTint(kind, LocalClayPalette.current)
 
 @Composable
 fun fileTint(entry: FileEntry): Color = fileTintForKind(entry.kind)
@@ -97,12 +86,18 @@ fun FileGlyph(
 ) {
     val loader = LocalThumbnailLoader.current
     val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
     val dark = palette.background.luminance() < 0.5f
-    val borderColor = if (dark) palette.outline.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.55f)
-    val specShadow = LocalClaySpec.current.shadow
-    val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.32f else 0.12f)
-    val shadowSpot = Color.Black.copy(alpha = if (dark) 0.22f else 0.10f)
-    val glyphShadow = (specShadow * 0.45f).coerceAtMost(5.dp)
+    val borderColor = if (dark) {
+        palette.outline.copy(alpha = 0.75f)
+    } else {
+        palette.surfaceRaised.copy(alpha = 0.85f)
+    }
+    val shadowColor = if (dark) Color.Black else palette.textPrimary
+    val shadowAmbient = shadowColor.copy(alpha = if (dark) 0.32f else 0.12f)
+    val shadowSpot = shadowColor.copy(alpha = if (dark) 0.22f else 0.10f)
+    val glyphShadow = spec.elevationSoft.coerceAtMost(5.dp)
+    val tint = fileTint(entry)
     val density = LocalDensity.current
     val sizePx = with(density) { (size * 2).roundToPx() }
     val canThumb = showThumbnail && loader != null && when {
@@ -114,7 +109,7 @@ fun FileGlyph(
     val bitmap by produceState<ImageBitmap?>(null, entry.location.key, entry.lastModified, canThumb) {
         value = if (canThumb) loader?.load(entry, sizePx)?.asImageBitmap() else null
     }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(spec.cornerSmall)
     if (bitmap != null) {
         Image(
             bitmap = bitmap!!,
@@ -132,18 +127,14 @@ fun FileGlyph(
                 .size(size)
                 .then(if (glyphShadow > 0.dp) Modifier.shadow(glyphShadow, shape, ambientColor = shadowAmbient, spotColor = shadowSpot) else Modifier)
                 .clip(shape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(fileTint(entry).copy(alpha = 0.24f), fileTint(entry).copy(alpha = 0.10f)),
-                    ),
-                )
+                .background(tint.copy(alpha = 0.14f))
                 .border(1.dp, borderColor, shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = fileIcon(entry),
                 contentDescription = null,
-                tint = fileTint(entry),
+                tint = tint,
                 modifier = Modifier.size(size * 0.56f),
             )
         }

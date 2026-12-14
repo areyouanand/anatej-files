@@ -4,19 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,172 +30,121 @@ import com.anatej.filemanager.ui.theme.LocalClayPalette
 fun ExtractionPreflightDialog(vm: FileManagerViewModel) {
     val palette = LocalClayPalette.current
     if (vm.extractionPreflightLoading) {
-        AlertDialog(
+        ClayDialogSurface(
             onDismissRequest = {},
-            containerColor = palette.surfaceRaised,
-            shape = MaterialTheme.shapes.extraLarge,
-            title = { Text("Checking archive", color = palette.textPrimary) },
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 3.dp,
-                        color = palette.accentDeep,
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        "Calculating extracted size and checking free space…",
-                        color = palette.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+            title = "Checking archive",
+            content = {
+                ClayProgressBar(progress = null)
             },
-            confirmButton = {},
         )
         return
     }
     val preflight = vm.extractionPreflight ?: return
     var deleteArchive by remember(preflight) { mutableStateOf(false) }
+    val canExtract = preflight.fitsNormal || preflight.canSpaceSaving
 
-    AlertDialog(
+    ClayDialog(
         onDismissRequest = vm::dismissExtractionPreflight,
-        containerColor = palette.surfaceRaised,
-        shape = MaterialTheme.shapes.extraLarge,
-        title = {
-            Text(
-                "Extract " + preflight.entry.name,
-                color = palette.textPrimary,
-                style = MaterialTheme.typography.titleLarge,
-            )
+        title = "Extract " + preflight.entry.name,
+        confirmLabel = when {
+            preflight.fitsNormal -> "Extract"
+            preflight.canSpaceSaving -> "Space-saving extract"
+            else -> "Close"
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                PreflightRow("Archive size", formatBytes(preflight.archiveSize))
-                PreflightRow(
-                    "Extracted size",
-                    if (preflight.extractedBytes != null) {
-                        formatBytes(preflight.extractedBytes) + if (preflight.isEstimate) " (estimate)" else ""
-                    } else {
-                        "Unknown before extracting"
-                    },
-                )
-                if (preflight.entryCount > 0) {
-                    PreflightRow("Entries", preflight.entryCount.toString())
-                }
-                PreflightRow("Free space", formatBytes(preflight.freeBytes))
+        onConfirm = when {
+            preflight.fitsNormal -> ({ vm.confirmExtraction(ExtractionMode.NORMAL, deleteArchive) })
+            preflight.canSpaceSaving -> ({ vm.confirmExtraction(ExtractionMode.SPACE_SAVING, true) })
+            else -> ({ vm.dismissExtractionPreflight() })
+        },
+        dismissLabel = if (canExtract) "Cancel" else null,
+        onDismiss = vm::dismissExtractionPreflight,
+        content = {
+            PreflightRow("Archive size", formatBytes(preflight.archiveSize))
+            PreflightRow(
+                "Extracted size",
                 if (preflight.extractedBytes != null) {
-                    PreflightRow("Safety margin", formatBytes(preflight.safetyMarginBytes))
-                }
-                if (preflight.isLocal) {
-                    PreflightRow("Destination", preflight.destination.path)
-                }
-                HorizontalDivider(color = palette.outline.copy(alpha = 0.45f))
-                if (preflight.fitsNormal) {
-                    Text(
-                        if (preflight.extractedBytes == null) {
-                            "Free space will be tracked while extracting."
-                        } else {
-                            "Enough free space for normal extraction."
-                        },
-                        color = palette.accentDeep,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable { deleteArchive = !deleteArchive }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = deleteArchive,
-                            onCheckedChange = { deleteArchive = it },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = palette.accentDeep,
-                                uncheckedColor = palette.textMuted,
-                                checkmarkColor = palette.onAccent,
-                            ),
-                        )
-                        Column(Modifier.padding(start = 6.dp)) {
-                            Text(
-                                "Delete archive when finished",
-                                color = palette.textPrimary,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Text(
-                                "Frees the archive space after extraction",
-                                color = palette.textMuted,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
+                    formatBytes(preflight.extractedBytes) + if (preflight.isEstimate) " (estimated)" else ""
                 } else {
-                    Text(
-                        "Not enough free space for normal extraction.",
-                        color = palette.danger,
-                        style = MaterialTheme.typography.bodyMedium,
+                    "Unknown"
+                },
+            )
+            if (preflight.entryCount > 0) {
+                PreflightRow("Entries", preflight.entryCount.toString())
+            }
+            PreflightRow("Free space", formatBytes(preflight.freeBytes))
+            if (preflight.extractedBytes != null) {
+                PreflightRow("Safety reserve", formatBytes(preflight.safetyMarginBytes))
+            }
+            if (preflight.isLocal) {
+                PreflightRow("Destination", preflight.destination.path)
+            }
+            HorizontalDivider(color = palette.outline.copy(alpha = 0.45f))
+            if (preflight.fitsNormal) {
+                Text(
+                    if (preflight.extractedBytes == null) {
+                        "Size is estimated. Free space is checked during extraction."
+                    } else {
+                        "Enough free space."
+                    },
+                    color = palette.accentDeep,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { deleteArchive = !deleteArchive }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = deleteArchive,
+                        onCheckedChange = { deleteArchive = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = palette.accentDeep,
+                            uncheckedColor = palette.textMuted,
+                            checkmarkColor = palette.onAccent,
+                        ),
                     )
                     Text(
-                        "Short by " + formatBytes(preflight.neededMoreBytes) + " including the safety margin.",
+                        "Delete archive when finished",
+                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            } else {
+                Text(
+                    "Not enough free space.",
+                    color = palette.danger,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Short by " + formatBytes(preflight.neededMoreBytes) + " after the safety reserve.",
+                    color = palette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (preflight.canSpaceSaving) {
+                    Text(
+                        "Extracts in batches and removes the archive when done.",
                         color = palette.textSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (preflight.canSpaceSaving) {
-                        Text(
-                            "Space-saving mode extracts a batch, rewrites the ZIP without those files, and repeats. The archive shrinks as files unpack and is removed when finished.",
-                            color = palette.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    } else {
-                        Text(
-                            "Space-saving mode needs an unencrypted local ZIP stored on the same volume as the destination.",
-                            color = palette.textMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-                if (preflight.highCompressionRatio) {
+                } else {
                     Text(
-                        "High compression ratio: this archive expands more than 100×. Make sure you trust its source.",
-                        color = palette.danger,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (preflight.isEstimate) {
-                    Text(
-                        "This archive format does not store its final uncompressed size, so free space is monitored during extraction.",
+                        "Space-saving requires an unencrypted local ZIP on the same volume.",
                         color = palette.textMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
-        },
-        confirmButton = {
-            when {
-                preflight.fitsNormal -> TextButton(
-                    onClick = { vm.confirmExtraction(ExtractionMode.NORMAL, deleteArchive) },
-                ) {
-                    Text("Extract", color = palette.accentDeep, style = MaterialTheme.typography.labelLarge)
-                }
-                preflight.canSpaceSaving -> TextButton(
-                    onClick = { vm.confirmExtraction(ExtractionMode.SPACE_SAVING, true) },
-                ) {
-                    Text("Space-saving extract", color = palette.accentDeep, style = MaterialTheme.typography.labelLarge)
-                }
-                else -> TextButton(onClick = vm::dismissExtractionPreflight) {
-                    Text("Close", color = palette.textMuted, style = MaterialTheme.typography.labelLarge)
-                }
+            if (preflight.highCompressionRatio) {
+                Text(
+                    "Expands over 100×. Extract only if you trust the source.",
+                    color = palette.danger,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-        },
-        dismissButton = if (preflight.fitsNormal || preflight.canSpaceSaving) {
-            {
-                TextButton(onClick = vm::dismissExtractionPreflight) {
-                    Text("Cancel", color = palette.textMuted, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        } else {
-            null
         },
     )
 }

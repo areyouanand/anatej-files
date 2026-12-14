@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import com.anatej.filemanager.core.AnalyzerReport
 import com.anatej.filemanager.core.AppEntry
 import com.anatej.filemanager.core.AppRepository
+import com.anatej.filemanager.core.AppUpdater
 import com.anatej.filemanager.core.ArchiveEntry
 import com.anatej.filemanager.core.ArchiveListing
 import com.anatej.filemanager.core.ArchiveManager
@@ -59,6 +61,8 @@ import com.anatej.filemanager.core.StorageVolumes
 import com.anatej.filemanager.core.ThumbnailLoader
 import com.anatej.filemanager.core.TrashItem
 import com.anatej.filemanager.core.TrashStore
+import com.anatej.filemanager.core.UpdateRelease
+import com.anatej.filemanager.core.UpdateResult
 import com.anatej.filemanager.core.Volume
 import com.anatej.filemanager.core.childPath
 import com.anatej.filemanager.core.formatBytes
@@ -137,6 +141,32 @@ data class ChecksumInfo(
     val entry: FileEntry,
     val hash: String,
 )
+
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val current: String) : UpdateUiState
+    data class Available(
+        val version: String,
+        val notes: String,
+        val htmlUrl: String,
+        val release: UpdateRelease,
+    ) : UpdateUiState
+    data class Downloading(
+        val version: String,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : UpdateUiState {
+        val progress: Float?
+            get() = if (totalBytes > 0L) {
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+    }
+    data class Verifying(val version: String) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
+}
 
 enum class OperationStatus { RUNNING, COMPLETED, FAILED, CANCELLED }
 
@@ -341,6 +371,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var checksumInfo by mutableStateOf<ChecksumInfo?>(null)
         private set
+    var updateState by mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
+        private set
 
     var volumes by mutableStateOf<List<Volume>>(emptyList())
         private set
@@ -410,6 +442,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     private var organizePlanJob: Job? = null
     private var cleanupJob: Job? = null
     private var activeOperationJob: Job? = null
+    private val updater = AppUpdater(app)
+    private var updateJob: Job? = null
+    private var updateRequest = 0
+    private var lastUpdateRelease: UpdateRelease? = null
+    private var readyUpdateApk: Pair<String, File>? = null
     private val operationRetries = mutableMapOf<String, suspend () -> Unit>()
     private val screenHistory = mutableListOf<Screen>()
 
@@ -2437,7 +2474,182 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         searchProgress = ""
     }
 
+    // ---------------------------------------------------------------- updates
+
+    fun checkForUpdates() {
+        if (BuildConfig.DEBUG) {
+            updateState = UpdateUiState.Error("Updates are checked on release builds")
+            return
+        }
+        val request = ++updateRequest
+        updateJob?.cancel()
+        lastUpdateRelease = null
+        readyUpdateApk = null
+        updateJob = viewModelScope.launch {
+            updateState = UpdateUiState.Checking
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    updater.checkForUpdate(BuildConfig.VERSION_NAME)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateResult.Error(e.message?.takeIf { it.isNotBlank() } ?: "Could not check for updates")
+            }
+            if (request != updateRequest) return@launch
+            when (result) {
+                is UpdateResult.UpToDate -> {
+                    lastUpdateRelease = null
+                    updateState = UpdateUiState.UpToDate(result.current)
+                }
+
+                is UpdateResult.Available -> {
+                    val release = updater.lastRelease
+                    if (release == null) {
+                        lastUpdateRelease = null
+                        updateState = UpdateUiState.Error("Could not read the latest release")
+                    } else {
+                        lastUpdateRelease = release
+                        updateState = UpdateUiState.Available(
+                            version = result.latestVersion,
+                            notes = result.notes,
+                            htmlUrl = result.htmlUrl,
+                            release = release,
+                        )
+                    }
+                }
+
+                is UpdateResult.Error -> {
+                    lastUpdateRelease = null
+                    updateState = UpdateUiState.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstall() {
+        if (BuildConfig.DEBUG) {
+            updateState = UpdateUiState.Error("Updates are checked on release builds")
+            return
+        }
+        val release = lastUpdateRelease ?: return
+        val ready = readyUpdateApk
+        if (ready != null && ready.first == release.version && ready.second.isFile) {
+            launchUpdateInstaller(ready.second, release)
+            return
+        }
+        if (updateJob?.isActive == true) return
+        val request = ++updateRequest
+        updateJob = viewModelScope.launch {
+            val initialTotal = release.assets
+                .firstOrNull { it.name == AppUpdater.APK_ASSET_NAME }
+                ?.size ?: 0L
+            updateState = UpdateUiState.Downloading(release.version, 0L, initialTotal)
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    updater.downloadAndVerify(
+                        release = release,
+                        onProgress = { downloaded, total ->
+                            withContext(Dispatchers.Main.immediate) {
+                                if (request == updateRequest && updateState is UpdateUiState.Downloading) {
+                                    updateState = UpdateUiState.Downloading(
+                                        version = release.version,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total,
+                                    )
+                                }
+                            }
+                        },
+                        onVerifying = {
+                            withContext(Dispatchers.Main.immediate) {
+                                if (request == updateRequest) {
+                                    updateState = UpdateUiState.Verifying(release.version)
+                                }
+                            }
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                if (request == updateRequest) updateState = UpdateUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                UpdateResult.Error(e.message?.takeIf { it.isNotBlank() } ?: "Could not download the update")
+            }
+            if (request != updateRequest) return@launch
+            when (result) {
+                is UpdateResult.Available -> {
+                    val apk = result.apkFile
+                    if (apk == null) {
+                        updateState = UpdateUiState.Error("The update download failed")
+                    } else {
+                        readyUpdateApk = release.version to apk
+                        launchUpdateInstaller(apk, release)
+                    }
+                }
+
+                is UpdateResult.Error -> updateState = UpdateUiState.Error(result.message)
+                is UpdateResult.UpToDate -> updateState = UpdateUiState.UpToDate(result.current)
+            }
+        }
+    }
+
+    fun cancelUpdate() {
+        updateRequest++
+        updateJob?.cancel()
+        updateJob = null
+        if (updateState is UpdateUiState.Checking ||
+            updateState is UpdateUiState.Downloading ||
+            updateState is UpdateUiState.Verifying
+        ) {
+            updateState = UpdateUiState.Idle
+        }
+    }
+
+    fun dismissUpdate() {
+        if (updateState is UpdateUiState.Available ||
+            updateState is UpdateUiState.UpToDate ||
+            updateState is UpdateUiState.Error
+        ) {
+            updateRequest++
+            updateJob?.cancel()
+            updateJob = null
+            readyUpdateApk = null
+            updateState = UpdateUiState.Idle
+        }
+    }
+
+    private fun launchUpdateInstaller(apkFile: File, release: UpdateRelease) {
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            pendingIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${app.packageName}"),
+            )
+            updateState = UpdateUiState.Available(
+                version = release.version,
+                notes = release.notes,
+                htmlUrl = release.htmlUrl,
+                release = release,
+            )
+            showMessage("Allow installs from this app in Settings, then tap Download and install again.")
+            return
+        }
+        val uri = try {
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", apkFile)
+        } catch (e: Exception) {
+            updateState = UpdateUiState.Error(
+                "Could not prepare the update: ${e.message ?: "File access failed"}",
+            )
+            return
+        }
+        pendingIntent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        updateJob = null
+        updateState = UpdateUiState.Idle
+    }
+
     // ----------------------------------------------------------------- helpers
+
 
     fun pane(secondaryPane: Boolean): PaneState = if (secondaryPane) secondary else primary
 

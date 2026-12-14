@@ -9,8 +9,13 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.activity.ComponentActivity
@@ -22,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -61,8 +68,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -76,6 +81,7 @@ import com.anatej.filemanager.ui.LocalThumbnailLoader
 import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayBottomBar
 import com.anatej.filemanager.ui.ClayBottomItem
+import com.anatej.filemanager.ui.ClayDialog
 import com.anatej.filemanager.ui.ClayFab
 import com.anatej.filemanager.ui.ExtractionPreflightDialog
 import com.anatej.filemanager.ui.TaskTrayPill
@@ -88,10 +94,6 @@ import com.anatej.filemanager.ui.theme.resolveDarkTheme
 import com.anatej.filemanager.ui.theme.ClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
-import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
 import androidx.compose.ui.graphics.luminance
 import com.anatej.filemanager.ui.screens.AnalyzerScreen
 import com.anatej.filemanager.ui.screens.AboutScreen
@@ -257,6 +259,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
     var showMore by remember { mutableStateOf(false) }
     var showTask by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val palette = LocalClayPalette.current
     val hostState = remember { SnackbarHostState() }
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
 
@@ -352,6 +355,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                 }
                 }
 
+                val snackbarShape = MaterialTheme.shapes.medium
                 SnackbarHost(
                     hostState = hostState,
                     modifier = Modifier
@@ -360,9 +364,13 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                 ) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = com.anatej.filemanager.ui.theme.SurfaceRaised,
-                        contentColor = TextPrimary,
-                        actionColor = Gold,
+                        shape = snackbarShape,
+                        modifier = Modifier.border(1.dp, palette.outline, snackbarShape),
+                        containerColor = palette.surfaceRaised,
+                        contentColor = palette.textPrimary,
+                        actionColor = palette.accent,
+                        actionContentColor = palette.accentDeep,
+                        dismissActionContentColor = palette.textMuted,
                     )
                 }
                 if (vm.screen is Screen.Home || vm.screen is Screen.Browser || vm.screen is Screen.Search) {
@@ -373,7 +381,7 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                             .widthIn(max = 520.dp)
                             .fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -385,15 +393,28 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
                                 ClayBottomItem("Home", Icons.Outlined.Home, vm.screen is Screen.Home, vm::onHome),
                                 ClayBottomItem("Files", Icons.Outlined.FolderOpen, vm.screen is Screen.Browser, vm::onBrowser),
                                 ClayBottomItem("Search", Icons.Outlined.Search, vm.screen is Screen.Search) { vm.openSearch() },
-                                ClayBottomItem("More", Icons.Outlined.MoreHoriz, false) { showMore = true },
+                                ClayBottomItem("More", Icons.Outlined.MoreHoriz, showMore) { showMore = true },
                             ),
                         )
-                        if (showBarFab) {
-                            ClayFab(
-                                icon = if (vm.clipboard != null) Icons.Outlined.ContentPaste else Icons.Outlined.Add,
-                                contentDescription = if (vm.clipboard != null) "Paste" else "Add",
-                                onClick = vm::triggerBrowserBarAction,
-                            )
+                        // Fixed trailing slot so the bar width never changes when the FAB
+                        // appears/disappears or when switching between Home/Files/Search.
+                        Box(
+                            modifier = Modifier.size(62.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = showBarFab,
+                                enter = if (reduced) EnterTransition.None else
+                                    fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(200)),
+                                exit = if (reduced) ExitTransition.None else
+                                    fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(150)),
+                            ) {
+                                ClayFab(
+                                    icon = if (vm.clipboard != null) Icons.Outlined.ContentPaste else Icons.Outlined.Add,
+                                    contentDescription = if (vm.clipboard != null) "Paste" else "Add",
+                                    onClick = vm::triggerBrowserBarAction,
+                                )
+                            }
                         }
                     }
                 }
@@ -429,37 +450,34 @@ private fun FileManagerRoot(vm: FileManagerViewModel, activity: ComponentActivit
     ExtractionPreflightDialog(vm)
 
     vm.inspected?.let { inspected ->
-        AlertDialog(
+        ClayDialog(
             onDismissRequest = vm::dismissInspected,
-            containerColor = com.anatej.filemanager.ui.theme.SurfaceRaised,
-            shape = MaterialTheme.shapes.large,
-            title = { Text("Properties", color = TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PropertyRow("Name", inspected.entry.name)
-                    PropertyRow("Path", inspected.entry.location.key.substringAfter(':').trimStart('/'))
-                    PropertyRow("Type", inspected.entry.displayExtension)
-                    PropertyRow("Size", formatBytes(inspected.totalBytes))
-                    if (inspected.entry.isDirectory) {
-                        PropertyRow("Contents", "${inspected.files} files · ${inspected.folders} folders")
-                    }
-                    PropertyRow("Modified", com.anatej.filemanager.ui.formatDate(inspected.entry.lastModified))
-                    PropertyRow("Hidden", if (inspected.entry.isHidden) "Yes" else "No")
-                    PropertyRow("Readable", if (inspected.entry.isReadable) "Yes" else "No")
-                    PropertyRow("Writable", if (inspected.entry.isWritable) "Yes" else "No")
+            title = "Properties",
+            confirmLabel = "Close",
+            onConfirm = vm::dismissInspected,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PropertyRow("Name", inspected.entry.name)
+                PropertyRow("Path", inspected.entry.location.key.substringAfter(':').trimStart('/'))
+                PropertyRow("Type", inspected.entry.displayExtension)
+                PropertyRow("Size", formatBytes(inspected.totalBytes))
+                if (inspected.entry.isDirectory) {
+                    PropertyRow("Contents", "${inspected.files} files · ${inspected.folders} folders")
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = vm::dismissInspected) { Text("Close", color = Gold) }
-            },
-        )
+                PropertyRow("Modified", com.anatej.filemanager.ui.formatDate(inspected.entry.lastModified))
+                PropertyRow("Hidden", if (inspected.entry.isHidden) "Yes" else "No")
+                PropertyRow("Readable", if (inspected.entry.isReadable) "Yes" else "No")
+                PropertyRow("Writable", if (inspected.entry.isWritable) "Yes" else "No")
+            }
+        }
     }
 }
 
 @Composable
 private fun PropertyRow(label: String, value: String) {
+    val palette = LocalClayPalette.current
     Row(Modifier.fillMaxWidth()) {
-        Text(label, color = TextMuted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(82.dp))
-        Text(value, color = TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Text(label, color = palette.textMuted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(82.dp))
+        Text(value, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
     }
 }

@@ -100,7 +100,7 @@ fun Modifier.clayPressScale(
  */
 fun Modifier.clayShimmer(
     active: Boolean = true,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(ClaySpec.Default.cornerMedium),
     color: Color? = null,
 ): Modifier = composed {
     if (!active) return@composed this

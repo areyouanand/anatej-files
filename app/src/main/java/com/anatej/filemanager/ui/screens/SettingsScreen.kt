@@ -1,9 +1,6 @@
 package com.anatej.filemanager.ui.screens
 
 import android.os.Build
-import android.os.Environment
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,42 +19,29 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Contrast
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FormatLineSpacing
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VerticalSplit
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,34 +61,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.ClayAccent
-import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.RowDensity
 import com.anatej.filemanager.core.ShadowDepth
 import com.anatej.filemanager.core.ThemeMode
 import com.anatej.filemanager.ui.AnatejCard
-import com.anatej.filemanager.ui.AnatejTextField
-import com.anatej.filemanager.ui.ClayButton
 import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayDialog
-import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayIconButton
+import com.anatej.filemanager.ui.ClayScreenHeader
+import com.anatej.filemanager.ui.ClaySwitch
+import com.anatej.filemanager.ui.ClayTextField
+import com.anatej.filemanager.ui.ClayTonalButton
 import com.anatej.filemanager.ui.EmptyState
-import com.anatej.filemanager.ui.GhostButton
 import com.anatej.filemanager.ui.HostActions
 import com.anatej.filemanager.ui.LocalHostActions
-import com.anatej.filemanager.ui.PrimaryButton
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.ThinDivider
-import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
-import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.SurfaceRaised
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
 
 /**
  * One registry drives both the normal settings page and search results, so the
@@ -137,7 +111,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "header") {
@@ -145,9 +119,10 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         }
 
         item(key = "search") {
-            AnatejTextField(
+            ClayTextField(
                 value = query,
                 onValueChange = { query = it },
+                modifier = Modifier.padding(horizontal = 16.dp),
                 placeholder = "Search settings",
                 leadingIcon = Icons.Outlined.Search,
                 singleLine = true,
@@ -155,9 +130,12 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 trailing = if (query.isNotEmpty()) {
                     {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear settings search", tint = TextMuted)
-                        }
+                        ClayIconButton(
+                            icon = Icons.Outlined.Close,
+                            contentDescription = "Clear settings search",
+                            onClick = { query = "" },
+                            tint = LocalClayPalette.current.textMuted,
+                        )
                     }
                 } else {
                     null
@@ -167,18 +145,12 @@ fun SettingsScreen(vm: FileManagerViewModel) {
 
         if (searching && visible.isNotEmpty()) {
             item(key = "result-count") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${visible.size} of ${registry.size} settings",
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    GhostButton("Clear", onClick = { query = "" })
-                }
+                Text(
+                    text = "${visible.size} of ${registry.size} settings",
+                    color = LocalClayPalette.current.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
             }
         }
 
@@ -188,28 +160,25 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     icon = Icons.Outlined.Search,
                     title = "No matching settings",
                     message = "Nothing matches \"$query\". Try a different word.",
-                    action = {
-                        PrimaryButton("Show all settings", onClick = { query = "" })
-                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         } else {
-            if (!searching) {
-                item(key = "theme-preview") {
-                    ThemePreviewCard()
-                }
-            }
             SettingsGroup.entries.forEach { group ->
                 val entries = visible.filter { it.group == group }
                 if (entries.isNotEmpty()) {
                     item(key = "label-${group.name}") {
                         SectionLabel(
                             text = group.label,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp, vertical = 4.dp)
+                                .semantics { heading() },
                         )
                     }
                     item(key = "card-${group.name}") {
-                        SettingsGroupCard(entries)
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            SettingsGroupCard(entries)
+                        }
                     }
                 }
             }
@@ -220,10 +189,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showThemeMode = false },
             title = "Theme mode",
-            message = "Dark mode uses a matching low-light clay palette.",
             confirmLabel = "Done",
             onConfirm = { showThemeMode = false },
-            dismissLabel = "Cancel",
             onDismiss = { showThemeMode = false },
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,11 +207,10 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     }
                     if (vm.themeMode == ThemeMode.SCHEDULE) {
                         Text(
-                            text = "Dark hours",
+                            text = "Dark hours are configured under Night schedule.",
                             color = LocalClayPalette.current.accentDeep,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                        ScheduleHourControls(vm)
                     }
                 }
             },
@@ -255,10 +221,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showAccent = false },
             title = "Accent palette",
-            message = "Choose the clay accent colour.",
             confirmLabel = "Done",
             onConfirm = { showAccent = false },
-            dismissLabel = "Cancel",
             onDismiss = { showAccent = false },
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -282,10 +246,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showShadow = false },
             title = "Shadow depth",
-            message = "Adjust the depth of clay shadows.",
             confirmLabel = "Done",
             onConfirm = { showShadow = false },
-            dismissLabel = "Cancel",
             onDismiss = { showShadow = false },
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,7 +274,6 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             message = "Dark mode runs from ${formatHour(vm.scheduleStartHour)} to ${formatHour(vm.scheduleEndHour)}.",
             confirmLabel = "Done",
             onConfirm = { showSchedule = false },
-            dismissLabel = "Cancel",
             onDismiss = { showSchedule = false },
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -366,12 +327,12 @@ private fun ScheduleHourRow(
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
-        IconButton(
+        ClayIconButton(
+            icon = Icons.Outlined.Remove,
+            contentDescription = "Decrease $label hour",
             onClick = onDecrease,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(Icons.Outlined.Remove, contentDescription = "Decrease $label hour", tint = palette.accentDeep)
-        }
+            tint = palette.accentDeep,
+        )
         Box(
             modifier = Modifier.width(64.dp),
             contentAlignment = Alignment.Center,
@@ -382,128 +343,31 @@ private fun ScheduleHourRow(
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        IconButton(
+        ClayIconButton(
+            icon = Icons.Outlined.Add,
+            contentDescription = "Increase $label hour",
             onClick = onIncrease,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = "Increase $label hour", tint = palette.accentDeep)
-        }
+            tint = palette.accentDeep,
+        )
     }
 }
 
 private fun formatHour(hour: Int): String = "${hour.toString().padStart(2, '0')}:00"
 
 @Composable
-private fun ThemePreviewCard() {
-    val palette = LocalClayPalette.current
-    AnatejCard(contentPadding = PaddingValues(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = "Live theme preview",
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(palette.surface)
-                    .border(1.dp, palette.outline, MaterialTheme.shapes.medium)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(palette.surfaceSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = palette.accentDeep,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Field notes.pdf",
-                        color = palette.textPrimary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "1.2 MB · Edited today",
-                        color = palette.textMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Auto-sync",
-                    color = palette.textPrimary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(46.dp)
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.accent)
-                        .padding(3.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.onAccent),
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ClayChip(label = "Selected", selected = true, onClick = {})
-                ClayChip(label = "Default", selected = false, onClick = {})
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ClayButton(
-                    text = "New folder",
-                    onClick = {},
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Accent",
-                    color = palette.accentDeep,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            ClayProgressBar(progress = 0.62f)
-        }
-    }
-}
-
-@Composable
 private fun SettingsHeader(onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = TextSecondary)
-        }
-        Column(Modifier.weight(1f)) {
-            Text("Settings", color = TextPrimary, style = MaterialTheme.typography.headlineSmall)
-            Text("Appearance, behaviour and access", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-        }
-    }
+    ClayScreenHeader(
+        title = "Settings",
+        subtitle = "Appearance, behaviour and access",
+        navigationIcon = {
+            ClayIconButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+                tint = LocalClayPalette.current.textSecondary,
+            )
+        },
+    )
 }
 
 @Composable
@@ -547,24 +411,18 @@ private fun SettingToggleRow(item: SettingItem, control: SettingControl.Toggle) 
         Spacer(Modifier.width(12.dp))
         SettingLabels(item, enabled = control.enabled)
         Spacer(Modifier.width(10.dp))
-        Switch(
+        ClaySwitch(
             checked = control.checked,
             onCheckedChange = null,
             enabled = control.enabled,
             modifier = Modifier.clearAndSetSemantics {},
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = LocalClayPalette.current.onAccent,
-                checkedTrackColor = Gold,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = SurfaceRaised,
-                uncheckedBorderColor = OutlineSoft,
-            ),
         )
     }
 }
 
 @Composable
 private fun SettingActionRow(item: SettingItem, control: SettingControl.Action) {
+    val palette = LocalClayPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -579,34 +437,30 @@ private fun SettingActionRow(item: SettingItem, control: SettingControl.Action) 
         Spacer(Modifier.width(12.dp))
         SettingLabels(item, enabled = control.enabled)
         Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .clip(MaterialTheme.shapes.small)
-                .background(Gold.copy(alpha = 0.12f))
-                .border(1.dp, Gold.copy(alpha = 0.30f), MaterialTheme.shapes.small)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(control.trailing, color = Gold, style = MaterialTheme.typography.labelSmall)
-        }
+        ClayTonalButton(
+            text = control.trailing,
+            onClick = control.onClick,
+            enabled = control.enabled,
+        )
     }
 }
 
 @Composable
 private fun RowScope.SettingLabels(item: SettingItem, enabled: Boolean) {
+    val palette = LocalClayPalette.current
     Column(Modifier.weight(1f)) {
         Text(
             text = item.title,
-            color = if (enabled) TextPrimary else TextMuted,
+            color = if (enabled) palette.textPrimary else palette.textMuted,
             style = MaterialTheme.typography.bodyLarge,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = item.subtitle,
-            color = TextMuted,
+            color = palette.textMuted,
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -614,22 +468,13 @@ private fun RowScope.SettingLabels(item: SettingItem, enabled: Boolean) {
 
 @Composable
 private fun SettingGlyph(icon: ImageVector, enabled: Boolean = true) {
-    val shape = MaterialTheme.shapes.small
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(shape)
-            .background(Surface.copy(alpha = 0.8f))
-            .border(1.dp, OutlineSoft.copy(alpha = 0.55f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) Gold else TextMuted,
-            modifier = Modifier.size(20.dp),
-        )
-    }
+    val palette = LocalClayPalette.current
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (enabled) palette.accentDeep else palette.textMuted,
+        modifier = Modifier.size(22.dp),
+    )
 }
 
 // ------------------------------------------------------------------ registry
@@ -637,9 +482,8 @@ private fun SettingGlyph(icon: ImageVector, enabled: Boolean = true) {
 private enum class SettingsGroup(val label: String) {
     APPEARANCE("Appearance"),
     BROWSING("Browsing"),
-    STORAGE("Storage & access"),
-    ADVANCED("Advanced"),
-    ABOUT("About"),
+    SAFETY("Safety"),
+    STORAGE("Storage access"),
 }
 
 private sealed interface SettingControl {
@@ -689,7 +533,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.DarkMode,
             title = "Theme mode",
-            subtitle = "Choose light, dark, follow the system, or schedule dark hours",
+            subtitle = "Light, dark, system or scheduled",
             keywords = "theme mode light dark system schedule appearance night day",
             control = SettingControl.Action(
                 trailing = vm.themeMode.label,
@@ -703,7 +547,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Palette,
             title = "Accent palette",
-            subtitle = "Choose the clay accent colour",
+            subtitle = "Colour used across the app",
             keywords = "accent palette colour color clay theme lavender mint sky rose amber ocean",
             control = SettingControl.Action(
                 trailing = vm.clayAccent.label,
@@ -717,11 +561,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.ColorLens,
             title = "Dynamic color",
-            subtitle = if (dynamicColorAvailable) {
-                "Match wallpaper colours with Material You"
-            } else {
-                "Requires Android 12+"
-            },
+            subtitle = if (dynamicColorAvailable) "Match wallpaper colours" else "Requires Android 12+",
             keywords = "dynamic color material you monet wallpaper android 12",
             control = SettingControl.Toggle(
                 checked = vm.dynamicColor && dynamicColorAvailable,
@@ -750,7 +590,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Contrast,
             title = "High contrast",
-            subtitle = "Stronger borders and clearer separation",
+            subtitle = "Stronger borders and contrast",
             keywords = "high contrast accessibility borders visibility",
             control = SettingControl.Toggle(
                 checked = vm.highContrast,
@@ -764,7 +604,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Layers,
             title = "Shadow depth",
-            subtitle = "Adjust the softness of clay shadows",
+            subtitle = "Strength of surface shadows",
             keywords = "shadow depth elevation flat soft balanced deep clay",
             control = SettingControl.Action(
                 trailing = vm.shadowDepth.label,
@@ -778,11 +618,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Schedule,
             title = "Night schedule",
-            subtitle = if (vm.themeMode == ThemeMode.SCHEDULE) {
-                "Dark mode follows these hours"
-            } else {
-                "Choose dark-mode hours · selecting a time enables Schedule mode"
-            },
+            subtitle = "Dark-mode hours",
             keywords = "night schedule dark hours time start end automatic timer",
             control = SettingControl.Action(
                 trailing = "${formatHour(vm.scheduleStartHour)} - ${formatHour(vm.scheduleEndHour)}",
@@ -795,11 +631,11 @@ private fun settingsRegistry(
             id = "export-theme",
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.FileDownload,
-            title = "Export theme settings",
-            subtitle = "Save your appearance settings to Downloads",
+            title = "Export theme",
+            subtitle = "Saves to Downloads",
             keywords = "export backup save theme appearance json",
             control = SettingControl.Action(
-                trailing = "EXPORT",
+                trailing = "Export",
                 onClick = vm::exportThemeSettings,
             ),
         ),
@@ -809,11 +645,11 @@ private fun settingsRegistry(
             id = "import-theme",
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.FileUpload,
-            title = "Import theme settings",
-            subtitle = "Restore appearance settings from Downloads",
+            title = "Import theme",
+            subtitle = "Restores from Downloads",
             keywords = "import restore load theme appearance json",
             control = SettingControl.Action(
-                trailing = "IMPORT",
+                trailing = "Import",
                 onClick = vm::importThemeSettings,
             ),
         ),
@@ -822,25 +658,11 @@ private fun settingsRegistry(
     // Browsing -------------------------------------------------------------
     add(
         SettingItem(
-            id = "show-hidden",
-            group = SettingsGroup.BROWSING,
-            icon = Icons.Outlined.VisibilityOff,
-            title = "Show hidden files",
-            subtitle = "Display dotfiles and dot-folders",
-            keywords = "hidden dotfiles folders visibility",
-            control = SettingControl.Toggle(
-                checked = vm.showHidden,
-                onChange = vm::updateShowHidden,
-            ),
-        ),
-    )
-    add(
-        SettingItem(
             id = "thumbnails",
             group = SettingsGroup.BROWSING,
             icon = Icons.Outlined.Image,
             title = "Thumbnails",
-            subtitle = "Load previews for images, videos and PDFs",
+            subtitle = "Preview images, videos and PDFs",
             keywords = "preview image video pdf thumbnails",
             control = SettingControl.Toggle(
                 checked = vm.thumbnailsPref,
@@ -850,25 +672,11 @@ private fun settingsRegistry(
     )
     add(
         SettingItem(
-            id = "grid-view",
-            group = SettingsGroup.BROWSING,
-            icon = Icons.Outlined.GridView,
-            title = "Grid view",
-            subtitle = "Two-column tiles instead of list rows",
-            keywords = "grid tiles layout list view",
-            control = SettingControl.Toggle(
-                checked = vm.gridMode,
-                onChange = vm::updateGridMode,
-            ),
-        ),
-    )
-    add(
-        SettingItem(
             id = "row-density",
             group = SettingsGroup.BROWSING,
             icon = Icons.Outlined.FormatLineSpacing,
             title = "Row density",
-            subtitle = "Choose comfortable spacing or a compact list",
+            subtitle = "Comfortable or compact rows",
             keywords = "compact comfortable spacing density rows list",
             control = SettingControl.Action(
                 trailing = vm.rowDensity.label,
@@ -880,10 +688,12 @@ private fun settingsRegistry(
             ),
         ),
     )
+
+    // Safety ---------------------------------------------------------------
     add(
         SettingItem(
             id = "confirm-delete",
-            group = SettingsGroup.BROWSING,
+            group = SettingsGroup.SAFETY,
             icon = Icons.Outlined.DeleteOutline,
             title = "Confirm delete",
             subtitle = "Ask before removing items",
@@ -897,10 +707,10 @@ private fun settingsRegistry(
     add(
         SettingItem(
             id = "recycle-bin-toggle",
-            group = SettingsGroup.BROWSING,
+            group = SettingsGroup.SAFETY,
             icon = Icons.Outlined.RestoreFromTrash,
             title = "Recycle bin",
-            subtitle = "Keep deleted items restorable for 30 days",
+            subtitle = "Keep deleted items for 30 days",
             keywords = "recycle trash restore deleted retention",
             control = SettingControl.Toggle(
                 checked = vm.recycleBinPref,
@@ -908,65 +718,13 @@ private fun settingsRegistry(
             ),
         ),
     )
-
-    // Storage & access -----------------------------------------------------
-    add(
-        SettingItem(
-            id = "all-files-access",
-            group = SettingsGroup.STORAGE,
-            icon = Icons.Outlined.Security,
-            title = "All files access",
-            subtitle = if (vm.storageGranted) "Granted" else "Required to browse shared storage and SD cards",
-            keywords = "permission storage sd card shared files access",
-            control = SettingControl.Action(
-                trailing = if (vm.storageGranted) "GRANTED" else "OPEN",
-                onClick = { host.requestStorageAccess() },
-            ),
-        ),
-    )
-    add(
-        SettingItem(
-            id = "storage-analyzer",
-            group = SettingsGroup.STORAGE,
-            icon = Icons.Outlined.BarChart,
-            title = "Storage analyzer",
-            subtitle = "Inspect what is using space in a folder",
-            keywords = "space usage folders disk analyzer",
-            control = SettingControl.Action(
-                trailing = "OPEN",
-                onClick = {
-                    vm.analyze(Location.Local(Environment.getExternalStorageDirectory().absolutePath))
-                },
-            ),
-        ),
-    )
-    add(
-        SettingItem(
-            id = "recycle-bin-open",
-            group = SettingsGroup.STORAGE,
-            icon = Icons.Outlined.Delete,
-            title = "Recycle bin",
-            subtitle = "Restore or permanently erase deleted files",
-            keywords = "recycle trash restore erase deleted bin",
-            control = SettingControl.Action(
-                trailing = "OPEN",
-                onClick = vm::loadTrash,
-            ),
-        ),
-    )
-
-    // Advanced -------------------------------------------------------------
     add(
         SettingItem(
             id = "root-access",
-            group = SettingsGroup.ADVANCED,
+            group = SettingsGroup.SAFETY,
             icon = Icons.Outlined.Security,
             title = "Root access",
-            subtitle = if (vm.rootAvailable) {
-                "Browse protected system folders through su"
-            } else {
-                "No working su binary was detected on this device"
-            },
+            subtitle = if (vm.rootAvailable) "Browse system folders with su" else "No working su binary detected",
             keywords = "root su system protected advanced",
             control = SettingControl.Toggle(
                 checked = vm.rootEnabled && vm.rootAvailable,
@@ -975,50 +733,35 @@ private fun settingsRegistry(
             ),
         ),
     )
-    if (vm.rootAvailable) {
-        add(
-            SettingItem(
-                id = "open-root-explorer",
-                group = SettingsGroup.ADVANCED,
-                icon = Icons.Outlined.Terminal,
-                title = "Open root explorer",
-                subtitle = "Start at the filesystem root",
-                keywords = "root explorer filesystem terminal advanced",
-                control = SettingControl.Action(
-                    trailing = "OPEN",
-                    onClick = vm::openRoot,
-                ),
-            ),
-        )
-    }
     add(
         SettingItem(
             id = "sftp-host-keys",
-            group = SettingsGroup.ADVANCED,
+            group = SettingsGroup.SAFETY,
             icon = Icons.Outlined.VpnKey,
             title = "SFTP host keys",
-            subtitle = "Forget pinned keys after a server's key changes",
+            subtitle = "Forget pinned host keys",
             keywords = "security sftp ssh fingerprint host key reset",
             control = SettingControl.Action(
-                trailing = "RESET",
+                trailing = "Reset",
                 onClick = vm::forgetSftpHostKeys,
             ),
         ),
     )
 
-    // About ----------------------------------------------------------------
+    // Storage access -------------------------------------------------------
     add(
         SettingItem(
-            id = "about",
-            group = SettingsGroup.ABOUT,
-            icon = Icons.Outlined.Info,
-            title = "About Anatej Files",
-            subtitle = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · GPL-3.0",
-            keywords = "about version licence license credits build",
+            id = "all-files-access",
+            group = SettingsGroup.STORAGE,
+            icon = Icons.Outlined.Security,
+            title = "All files access",
+            subtitle = if (vm.storageGranted) "Shared storage access granted" else "Needed for shared storage and SD cards",
+            keywords = "permission storage sd card shared files access",
             control = SettingControl.Action(
-                trailing = "OPEN",
-                onClick = vm::onAbout,
+                trailing = if (vm.storageGranted) "Granted" else "Open",
+                onClick = { host.requestStorageAccess() },
             ),
         ),
     )
+
 }

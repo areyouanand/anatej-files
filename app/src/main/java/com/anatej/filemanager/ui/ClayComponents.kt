@@ -8,8 +8,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,8 +24,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,20 +36,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -65,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -79,10 +90,26 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.anatej.filemanager.ui.theme.LocalClayMotion
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.LocalClaySpec
+
+private const val DisabledAlpha = 0.45f
+
+/**
+ * The three-level clay button hierarchy used across the app:
+ * - [Primary]: filled accent-to-deep-clay ramp for the single main action.
+ * - [Tonal]: soft raised surface for secondary actions.
+ * - [Text]: quiet inline action with no rest state elevation or fill.
+ */
+enum class ClayButtonStyle {
+    Primary,
+    Tonal,
+    Text,
+}
 
 /**
  * A layered clay card: a soft double shadow, a top-light seam and a rounded
@@ -94,8 +121,8 @@ fun ClayCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(20.dp),
-    shape: Shape = MaterialTheme.shapes.large,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    shape: Shape = RoundedCornerShape(LocalClaySpec.current.cornerLarge),
     containerColor: Color = LocalClayPalette.current.surfaceRaised,
     selected: Boolean = false,
     elevation: Dp? = null,
@@ -113,15 +140,10 @@ fun ClayCard(
             scaleX = scale
             scaleY = scale
         }
-        .clayShadow(shape, elevation ?: spec.shadow)
+        .clayShadow(shape, if (pressed) spec.elevationPressed else elevation ?: spec.elevationCard)
         .clip(shape)
         .background(
-            Brush.verticalGradient(
-                listOf(
-                    if (selected) palette.accent.copy(alpha = 0.20f) else containerColor,
-                    palette.surface,
-                ),
-            ),
+            if (selected) palette.accent.copy(alpha = 0.20f) else containerColor,
             shape,
         )
         .border(
@@ -153,42 +175,73 @@ fun ClayButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     tonal: Boolean = false,
+    style: ClayButtonStyle? = null,
+    destructive: Boolean = false,
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = MaterialTheme.shapes.medium
+    val resolvedStyle = style ?: if (tonal) ClayButtonStyle.Tonal else ClayButtonStyle.Primary
+    val shape = RoundedCornerShape(spec.cornerMedium)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = rememberClayScale(pressed, 0.96f)
-    val contentColor = if (tonal) palette.accentDeep else palette.onAccent
-    val background = if (tonal) {
-        Brush.verticalGradient(listOf(palette.surfaceRaised, palette.surfaceSoft))
-    } else {
+    val contentColor = when (resolvedStyle) {
+        ClayButtonStyle.Primary -> palette.onAccent
+        ClayButtonStyle.Tonal, ClayButtonStyle.Text -> if (destructive) palette.danger else palette.accentDeep
+    }
+    val gradientBrush: Brush? = if (resolvedStyle == ClayButtonStyle.Primary && !destructive) {
         // Keep the white label on the deeper half of the ramp; bright accent is
         // reserved for decorative highlights where it carries no small text.
         Brush.verticalGradient(listOf(palette.accent, palette.accentDeep))
+    } else {
+        null
+    }
+    val solidBackground: Color? = when (resolvedStyle) {
+        ClayButtonStyle.Primary -> if (destructive) palette.danger else null
+        ClayButtonStyle.Tonal -> palette.surfaceRaised
+        ClayButtonStyle.Text -> null
+    }
+    val borderColor = when (resolvedStyle) {
+        ClayButtonStyle.Primary -> (if (destructive) palette.danger else palette.accentDeep).copy(alpha = 0.35f)
+        ClayButtonStyle.Tonal -> (if (destructive) palette.danger else palette.outline).copy(alpha = 0.65f)
+        ClayButtonStyle.Text -> Color.Transparent
+    }
+    val horizontalPadding = if (resolvedStyle == ClayButtonStyle.Text) 14.dp else 20.dp
+
+    var base = modifier
+        .heightIn(min = 48.dp)
+        .alpha(if (enabled) 1f else DisabledAlpha)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+    if (gradientBrush != null || solidBackground != null) {
+        base = base
+            .clayShadow(shape, if (pressed) spec.elevationPressed else spec.elevationSoft)
+            .clip(shape)
+            .then(
+                if (gradientBrush != null) {
+                    Modifier.background(gradientBrush, shape)
+                } else {
+                    Modifier.background(solidBackground!!, shape)
+                },
+            )
+            .border(spec.border, borderColor, shape)
+    } else {
+        base = base
+            .clip(shape)
+            .background(
+                if (pressed) {
+                    (if (destructive) palette.danger else palette.accent).copy(alpha = 0.10f)
+                } else {
+                    Color.Transparent
+                },
+                shape,
+            )
     }
 
     Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clayShadow(shape, 8.dp)
-            .clip(shape)
-            .background(background, shape)
-            .border(
-                width = spec.border,
-                color = if (tonal) {
-                    palette.outline.copy(alpha = 0.65f)
-                } else {
-                    palette.accentDeep.copy(alpha = 0.35f)
-                },
-                shape = shape,
-            )
+        modifier = base
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -196,7 +249,7 @@ fun ClayButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(horizontal = horizontalPadding, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -222,6 +275,68 @@ fun ClayButton(
     }
 }
 
+/** Named helper for the filled primary clay action. */
+@Composable
+fun ClayPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    ClayButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        icon = icon,
+        style = ClayButtonStyle.Primary,
+    )
+}
+
+/** Named helper for the raised tonal secondary clay action. */
+@Composable
+fun ClayTonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    destructive: Boolean = false,
+) {
+    ClayButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        icon = icon,
+        tonal = true,
+        style = ClayButtonStyle.Tonal,
+        destructive = destructive,
+    )
+}
+
+/** Named helper for the quiet text-level clay action. */
+@Composable
+fun ClayTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    destructive: Boolean = false,
+) {
+    ClayButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        icon = icon,
+        style = ClayButtonStyle.Text,
+        destructive = destructive,
+    )
+}
+
 /** A round-rectangle, 48dp clay icon button. */
 @Composable
 fun ClayIconButton(
@@ -235,7 +350,7 @@ fun ClayIconButton(
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(spec.cornerSmall)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = rememberClayScale(pressed, 0.92f)
@@ -243,12 +358,12 @@ fun ClayIconButton(
     Box(
         modifier = modifier
             .size(48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (enabled) 1f else DisabledAlpha)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clayShadow(shape, 5.dp)
+            .clayShadow(shape, if (pressed) spec.elevationPressed else spec.elevationSoft)
             .clip(shape)
             .background(containerColor, shape)
             .border(spec.border, palette.outline.copy(alpha = 0.65f), shape)
@@ -281,22 +396,25 @@ fun ClayFab(
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(spec.cornerMedium)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = rememberClayScale(pressed, 0.94f)
     Box(
         modifier = modifier
             .size(62.dp)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (enabled) 1f else DisabledAlpha)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clayShadow(shape, 4.dp)
+            .clayShadow(shape, if (pressed) spec.elevationPressed else spec.elevationRaised)
             .clip(shape)
-            .background(palette.surfaceRaised, shape)
-            .border(spec.border, palette.outline.copy(alpha = 0.65f), shape)
+            .background(
+                Brush.verticalGradient(listOf(palette.accent, palette.accentDeep)),
+                shape,
+            )
+            .border(spec.border, palette.accentDeep.copy(alpha = 0.35f), shape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -306,7 +424,12 @@ fun ClayFab(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = palette.accentDeep, modifier = Modifier.size(26.dp))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = palette.onAccent,
+            modifier = Modifier.size(26.dp),
+        )
     }
 }
 
@@ -369,8 +492,10 @@ fun ClayTextField(
             cursorColor = palette.accent,
             focusedTextColor = palette.textPrimary,
             unfocusedTextColor = palette.textPrimary,
+            disabledTextColor = palette.textMuted.copy(alpha = 0.75f),
             focusedContainerColor = palette.surfaceRaised,
             unfocusedContainerColor = palette.surface,
+            disabledContainerColor = palette.surfaceSoft,
             errorContainerColor = palette.surfaceRaised,
             focusedPlaceholderColor = palette.textMuted,
             unfocusedPlaceholderColor = palette.textMuted,
@@ -390,16 +515,31 @@ fun ClayChip(
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = RoundedCornerShape(50)
-    val contentColor = if (selected) palette.onAccent else palette.textPrimary
+    val shape = RoundedCornerShape(spec.cornerMedium)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = rememberClayScale(pressed, 0.95f)
+    val contentColor = if (selected) palette.onAccent else palette.accentDeep
+    val background = if (selected) palette.accent else palette.surfaceRaised
+    val borderColor = if (selected) {
+        palette.accentDeep.copy(alpha = 0.55f)
+    } else {
+        palette.outline.copy(alpha = 0.70f)
+    }
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else DisabledAlpha)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clayShadow(shape, if (pressed) spec.elevationPressed else spec.elevationSoft)
             .clip(shape)
-            .background(if (selected) palette.accent else palette.surfaceRaised, shape)
+            .background(background, shape)
             .border(
                 width = spec.border,
-                color = if (selected) palette.accentDeep.copy(alpha = 0.55f) else palette.outline,
+                color = borderColor,
                 shape = shape,
             )
             .selectable(
@@ -407,6 +547,8 @@ fun ClayChip(
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
             )
             .semantics {
                 stateDescription = if (selected) "Selected" else "Not selected"
@@ -433,6 +575,169 @@ fun ClayChip(
     }
 }
 
+/** Palette-driven colours for [ClaySwitch]. */
+@Composable
+fun ClayswitchColors(): SwitchColors {
+    val palette = LocalClayPalette.current
+    return SwitchDefaults.colors(
+        checkedThumbColor = palette.onAccent,
+        checkedTrackColor = palette.accent,
+        checkedBorderColor = palette.accentDeep.copy(alpha = 0.55f),
+        uncheckedThumbColor = palette.surfaceRaised,
+        uncheckedTrackColor = palette.surfaceSoft,
+        uncheckedBorderColor = palette.outline.copy(alpha = 0.85f),
+        disabledCheckedThumbColor = palette.onAccent.copy(alpha = DisabledAlpha),
+        disabledCheckedTrackColor = palette.accent.copy(alpha = DisabledAlpha),
+        disabledCheckedBorderColor = palette.accentDeep.copy(alpha = DisabledAlpha),
+        disabledUncheckedThumbColor = palette.surfaceRaised.copy(alpha = DisabledAlpha),
+        disabledUncheckedTrackColor = palette.surfaceSoft.copy(alpha = DisabledAlpha),
+        disabledUncheckedBorderColor = palette.outline.copy(alpha = DisabledAlpha),
+    )
+}
+
+/** Shared clay-styled switch using palette roles for track, border and thumb. */
+@Composable
+fun ClaySwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ClayswitchColors(),
+    )
+}
+
+/**
+ * Shared clay dropdown surface: raised palette surface, medium clay radius,
+ * soft outline seam and the raised elevation token.
+ */
+@Composable
+fun ClayDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
+    val shape = MaterialTheme.shapes.medium
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.clayShadow(shape, spec.elevationRaised),
+        containerColor = palette.surfaceRaised,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(spec.border, palette.outline.copy(alpha = 0.70f)),
+        shape = shape,
+        content = content,
+    )
+}
+
+/** Shared clay dropdown row with palette text and icon colours. */
+@Composable
+fun ClayDropdownItem(
+    text: String,
+    onClick: () -> Unit,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textColor: Color? = null,
+) {
+    val palette = LocalClayPalette.current
+    val labelColor = textColor ?: palette.textPrimary
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = text,
+                color = if (enabled) labelColor else palette.textMuted.copy(alpha = DisabledAlpha),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        colors = MenuDefaults.itemColors(
+            textColor = labelColor,
+            leadingIconColor = palette.textSecondary,
+            trailingIconColor = palette.textSecondary,
+            disabledTextColor = palette.textMuted.copy(alpha = DisabledAlpha),
+            disabledLeadingIconColor = palette.textMuted.copy(alpha = DisabledAlpha),
+            disabledTrailingIconColor = palette.textMuted.copy(alpha = DisabledAlpha),
+        ),
+    )
+}
+
+/** Shared clay screen header with optional navigation icon and trailing actions. */
+@Composable
+fun ClayScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    subtitleMaxLines: Int = 2,
+) {
+    val palette = LocalClayPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (navigationIcon != null) navigationIcon()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textMuted,
+                    maxLines = subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (actions != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                content = actions,
+            )
+        }
+    }
+}
+
+/**
+ * Shared clay ripple: accent-tinted with a soft alpha instead of the default
+ * Material ripple. Opt in per component via `indication = clayIndication()`.
+ */
+@Composable
+fun clayIndication(): Indication {
+    val palette = LocalClayPalette.current
+    return ripple(color = palette.accent.copy(alpha = 0.18f))
+}
+
 /**
  * Soft clay progress bar. Pass null for an indeterminate sweeping band; motion
  * is replaced by a static band when reduced motion is requested.
@@ -446,6 +751,11 @@ fun ClayProgressBar(
     trackColor: Color = LocalClayPalette.current.surfaceSoft,
 ) {
     val palette = LocalClayPalette.current
+    val highlight = if (color == palette.accent) {
+        palette.accentBright
+    } else {
+        lerp(color, Color.White, 0.35f)
+    }
     val clamped = progress?.coerceIn(0f, 1f)
     val rangeInfo = clamped?.let { ProgressBarRangeInfo(it, 0f..1f) }
         ?: ProgressBarRangeInfo.Indeterminate
@@ -465,7 +775,7 @@ fun ClayProgressBar(
                     .fillMaxHeight()
                     .background(
                         Brush.horizontalGradient(
-                            listOf(palette.accentBright, color),
+                            listOf(highlight, color),
                         ),
                     ),
             )
@@ -512,17 +822,20 @@ private fun IndeterminateClayBar(color: Color) {
 }
 
 /**
- * Clay bottom sheet with a soft rounded top and a small grabber. Uses Material 3
- * defaults under the clay surface treatment.
+ * Clay bottom sheet with the same surface, title style and elevation as
+ * [ClayDialog]. Pass [title] to render the shared header; otherwise callers
+ * can place [ClaySheetHeader] inside [content].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClayBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
     // A light-tinted scrim washes the dark UI out and reduces contrast instead
     // of dimming the content behind the sheet. Always dim with black.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -530,7 +843,7 @@ fun ClayBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = spec.cornerExtraLarge, topEnd = spec.cornerExtraLarge),
         containerColor = palette.surfaceRaised,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.50f),
@@ -544,8 +857,136 @@ fun ClayBottomSheet(
                     .background(palette.outline),
             )
         },
-        content = content,
+    ) {
+        if (title != null) {
+            ClayDialogTitle(
+                text = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp),
+            )
+        }
+        content.invoke(this)
+    }
+}
+
+/** Shared dialog/bottom-sheet title typography. */
+@Composable
+fun ClayDialogTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = LocalClayPalette.current.textPrimary,
+        style = MaterialTheme.typography.headlineSmall,
     )
+}
+
+/** Header for custom bottom-sheet content, matching the dialog title style. */
+@Composable
+fun ClaySheetHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val palette = LocalClayPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ClayDialogTitle(title)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = palette.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+/** Action row shared by dialogs and sheets: cancel leading, primary trailing. */
+@Composable
+fun ClayActionRow(
+    modifier: Modifier = Modifier,
+    dismissAction: (@Composable () -> Unit)? = null,
+    confirmAction: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        dismissAction?.invoke()
+        Spacer(Modifier.weight(1f))
+        confirmAction?.invoke()
+    }
+}
+
+/**
+ * Shared clay dialog surface and layout. Use this for custom dialogs that need
+ * the same surface, title style and action row as [ClayDialog].
+ */
+@Composable
+fun ClayDialogSurface(
+    onDismissRequest: () -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    actions: (@Composable () -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
+    val shape = RoundedCornerShape(spec.cornerExtraLarge)
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .clayShadow(shape, spec.elevationRaised)
+                    .clip(shape)
+                    .background(palette.surfaceRaised, shape)
+                    .border(spec.border, palette.outline.copy(alpha = 0.70f), shape)
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+            ) {
+                ClayDialogTitle(title)
+                if (message != null || content != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (message != null) {
+                            Text(
+                                text = message,
+                                color = palette.textSecondary,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        content?.invoke(this)
+                    }
+                }
+                if (actions != null) {
+                    Spacer(Modifier.height(20.dp))
+                    actions()
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -566,57 +1007,38 @@ fun ClayDialog(
     confirmEnabled: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val palette = LocalClayPalette.current
-    AlertDialog(
+    ClayDialogSurface(
         onDismissRequest = onDismissRequest,
+        title = title,
         modifier = modifier,
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = palette.surfaceRaised,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = if (message != null || content != null) {
-            {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (message != null) {
-                        Text(message, style = MaterialTheme.typography.bodyMedium)
+        message = message,
+        content = content,
+        actions = {
+            ClayActionRow(
+                dismissAction = dismissLabel?.let { label ->
+                    {
+                        ClayTextButton(
+                            text = label,
+                            onClick = {
+                                onDismiss?.invoke()
+                                onDismissRequest()
+                            },
+                        )
                     }
-                    content?.invoke(this)
-                }
-            }
-        } else {
-            null
-        },
-        confirmButton = {
-            TextButton(
-                enabled = confirmEnabled,
-                onClick = {
-                    onConfirm?.invoke()
-                    onDismissRequest()
                 },
-            ) {
-                Text(
-                    text = confirmLabel,
-                    color = if (destructive) palette.danger else palette.accentDeep,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        },
-        dismissButton = dismissLabel?.let {
-            {
-                TextButton(
-                    onClick = {
-                        onDismiss?.invoke()
-                        onDismissRequest()
-                    },
-                ) {
-                    Text(
-                        text = it,
-                        color = palette.textMuted,
-                        style = MaterialTheme.typography.labelLarge,
+                confirmAction = {
+                    ClayButton(
+                        text = confirmLabel,
+                        onClick = {
+                            onConfirm?.invoke()
+                            onDismissRequest()
+                        },
+                        enabled = confirmEnabled,
+                        style = ClayButtonStyle.Primary,
+                        destructive = destructive,
                     )
-                }
-            }
+                },
+            )
         },
     )
 }
@@ -641,11 +1063,16 @@ private fun Modifier.clayShadow(
     shape: Shape,
     elevation: Dp,
 ): Modifier {
-    val dark = LocalClayPalette.current.background.luminance() < 0.5f
-    val shadowColor = if (dark) Color.Black else Color(0xFF2B2333)
+    val palette = LocalClayPalette.current
+    val dark = palette.background.luminance() < 0.5f
+    val shadowColor = if (dark) Color.Black else palette.textPrimary
     val nearAlpha = if (dark) 0.38f else 0.11f
     val farAlpha = if (dark) 0.22f else 0.07f
-    val seamColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.60f)
+    val seamColor = if (dark) {
+        palette.textPrimary.copy(alpha = 0.09f)
+    } else {
+        palette.surfaceRaised.copy(alpha = 0.60f)
+    }
     return drawBehind {
         val outline = shape.createOutline(size, layoutDirection, this)
         val depth = elevation.toPx()

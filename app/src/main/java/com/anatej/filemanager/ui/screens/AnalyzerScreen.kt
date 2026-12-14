@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
@@ -32,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
@@ -47,6 +45,7 @@ import com.anatej.filemanager.ui.ClayButton
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayScreenHeader
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.ThinDivider
 import com.anatej.filemanager.ui.fileIcon
@@ -64,7 +63,7 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
             .navigationBarsPadding(),
     ) {
         AnalyzerHeader(
-            subtitle = report?.rootPath ?: "Scan a folder to find what fills your device",
+            subtitle = report?.rootPath,
             onBack = vm::navigateBack,
             onRescan = vm::analyzeCurrentFolder,
         )
@@ -87,47 +86,30 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
 
 @Composable
 private fun AnalyzerHeader(
-    subtitle: String,
+    subtitle: String?,
     onBack: () -> Unit,
     onRescan: () -> Unit,
 ) {
     val palette = LocalClayPalette.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ClayIconButton(
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "Back",
-            onClick = onBack,
-            tint = palette.textSecondary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Storage analyzer",
-                color = palette.textPrimary,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+    ClayScreenHeader(
+        title = "Storage analyzer",
+        subtitle = subtitle,
+        navigationIcon = {
+            ClayIconButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+                tint = palette.textSecondary,
             )
-            Text(
-                subtitle,
-                color = palette.textMuted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        },
+        actions = {
+            ClayIconButton(
+                icon = Icons.Outlined.Refresh,
+                contentDescription = "Rescan this folder",
+                onClick = onRescan,
             )
-        }
-        Spacer(Modifier.width(8.dp))
-        ClayIconButton(
-            icon = Icons.Outlined.Refresh,
-            contentDescription = "Rescan this folder",
-            onClick = onRescan,
-        )
-    }
+        },
+    )
 }
 
 @Composable
@@ -137,12 +119,6 @@ private fun AnalyzingCard() {
         Text("Scanning folder…", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.size(10.dp))
         ClayProgressBar(progress = null, height = 10.dp)
-        Spacer(Modifier.size(8.dp))
-        Text(
-            "Large folders can take a few seconds.",
-            color = palette.textMuted,
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
@@ -154,41 +130,12 @@ private fun AnalyzerIntroCard(onAnalyzeStorage: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(MaterialTheme.shapes.large)
-                    .background(palette.accent.copy(alpha = 0.13f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Outlined.BarChart,
-                    contentDescription = null,
-                    tint = palette.accentDeep,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
-            Spacer(Modifier.size(14.dp))
-            Text(
-                "See where the space goes",
-                color = palette.textPrimary,
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.size(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
                 "Scan internal storage or the folder you are browsing to find the largest folders and files.",
                 color = palette.textSecondary,
                 style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.size(18.dp))
             ClayButton(
                 text = "Analyze internal storage",
                 onClick = onAnalyzeStorage,
@@ -253,17 +200,10 @@ private fun AnalyzerContent(
         if (report.topFolders.isNotEmpty()) {
             item {
                 ClayCard(contentPadding = PaddingValues(vertical = 10.dp)) {
-                    Row(
-                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SectionLabel("Largest folders", Modifier.weight(1f))
-                        Text(
-                            "Tap to analyze",
-                            color = palette.textMuted,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
+                    SectionLabel(
+                        "Largest folders",
+                        Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                    )
                     report.topFolders.take(12).forEachIndexed { index, folder ->
                         if (index > 0) {
                             ThinDivider(Modifier.padding(horizontal = 18.dp))
@@ -276,17 +216,10 @@ private fun AnalyzerContent(
 
         item {
             ClayCard(contentPadding = PaddingValues(vertical = 10.dp)) {
-                Row(
-                    Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SectionLabel("Largest files", Modifier.weight(1f))
-                    Text(
-                        "Tap to show folder",
-                        color = palette.textMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                SectionLabel(
+                    "Largest files",
+                    Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                )
                 if (report.topFiles.isEmpty()) {
                     Text(
                         "No individual files were found in this folder.",

@@ -8,15 +8,12 @@ import android.os.ParcelFileDescriptor
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,16 +37,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -59,6 +54,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -81,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -91,7 +88,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.ArchiveEntry
@@ -101,37 +97,59 @@ import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejConfirmDialog
 import com.anatej.filemanager.ui.AnatejTextField
-import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayButton
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.ClayIconButton
+import com.anatej.filemanager.ui.ClayProgressBar
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.LoadingLine
-import com.anatej.filemanager.ui.anatejTextFieldColors
 import com.anatej.filemanager.ui.theme.LocalClayPalette
-import com.anatej.filemanager.ui.theme.rememberClayPressScale
+import com.anatej.filemanager.ui.theme.LocalClaySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Media viewers keep their canvas dark so photos and video are shown without a
-// tinted backdrop. All text and icons painted directly on that canvas use these
-// explicit light-on-dark values instead of the light clay text tokens.
+// Media viewers keep their canvas dark so photos, video and audio chrome are
+// shown without a tinted backdrop. These canvas, panel and control values are
+// intentionally fixed media-dark surfaces and do not follow light/dark, AMOLED
+// or high-contrast surface tokens. Text, icons and hairlines painted on top are
+// derived from the active clay palette by [viewerMediaColors] so high-contrast
+// and AMOLED text colours still apply where possible.
 private val ViewerDarkCanvas = Color(0xFF0D0C10)
 private val ViewerDarkPanel = Color(0xFF18161E)
 private val ViewerDarkControl = Color(0xFF262330)
-private val ViewerOnDark = Color(0xFFF7F3FB)
-private val ViewerOnDarkMuted = Color(0xFFC5BED0)
-private val ViewerOnDarkFaint = Color(0xFF8F889B)
-private val ViewerOnDarkError = Color(0xFFFFB4AB)
+private val ViewerDarkErrorLight = Color(0xFFFFB4AB)
 
-private data class ViewerAction(
-    val label: String,
-    val detail: String,
-    val icon: ImageVector,
-    val onClick: () -> Unit,
+private data class ViewerMediaColors(
+    val onDark: Color,
+    val onDarkMuted: Color,
+    val onDarkFaint: Color,
+    val onDarkError: Color,
 )
+
+@Composable
+private fun viewerMediaColors(): ViewerMediaColors {
+    val palette = LocalClayPalette.current
+    val darkTheme = palette.background.luminance() < 0.5f
+    return if (darkTheme) {
+        ViewerMediaColors(
+            onDark = palette.textPrimary,
+            onDarkMuted = palette.textSecondary,
+            onDarkFaint = palette.textMuted,
+            onDarkError = palette.danger,
+        )
+    } else {
+        // Light palettes have dark body-text tokens, so use the palette's raised
+        // surface (pure white under high contrast) as the light-on-dark ink.
+        ViewerMediaColors(
+            onDark = palette.surfaceRaised,
+            onDarkMuted = palette.surfaceRaised.copy(alpha = 0.82f),
+            onDarkFaint = palette.surfaceRaised.copy(alpha = 0.58f),
+            onDarkError = ViewerDarkErrorLight,
+        )
+    }
+}
 
 // ------------------------------------------------------------------ scaffold
 
@@ -164,8 +182,8 @@ private fun ViewerScaffold(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 10.dp)
-                    .padding(top = 6.dp),
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 8.dp),
                 actions = actions,
             )
         } else {
@@ -181,8 +199,8 @@ private fun ViewerScaffold(
                     onBack = onBack,
                     dark = dark,
                     modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(top = 4.dp, bottom = 10.dp),
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp, bottom = 12.dp),
                     actions = actions,
                 )
                 Box(Modifier.fillMaxWidth().weight(1f)) { content() }
@@ -201,10 +219,12 @@ private fun ViewerHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val palette = LocalClayPalette.current
-    val shape = RoundedCornerShape(28.dp)
+    val media = viewerMediaColors()
+    val spec = LocalClaySpec.current
+    val shape = MaterialTheme.shapes.large
     val body: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (dark) {
@@ -218,19 +238,19 @@ private fun ViewerHeader(
                     containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = if (dark) ViewerOnDark else palette.textPrimary,
-                    style = MaterialTheme.typography.titleMedium,
+                    color = if (dark) media.onDark else palette.textPrimary,
+                    style = MaterialTheme.typography.headlineSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
-                        color = if (dark) ViewerOnDarkMuted else palette.textMuted,
+                        color = if (dark) media.onDarkMuted else palette.textMuted,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -238,7 +258,7 @@ private fun ViewerHeader(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )
@@ -248,10 +268,10 @@ private fun ViewerHeader(
         Box(
             modifier
                 .fillMaxWidth()
-                .shadow(14.dp, shape)
+                .shadow(spec.elevationRaised, shape)
                 .clip(shape)
                 .background(ViewerDarkPanel.copy(alpha = 0.94f), shape)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+                .border(1.dp, media.onDark.copy(alpha = 0.12f), shape),
         ) {
             body()
         }
@@ -272,39 +292,19 @@ private fun ViewerDarkIconButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = rememberClayPressScale(pressed, 0.92f)
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(shape)
-            .background(ViewerDarkControl, shape)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = ViewerOnDark,
-            modifier = Modifier.size(24.dp),
-        )
-    }
+    val media = viewerMediaColors()
+    ClayIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        tint = media.onDark,
+        containerColor = ViewerDarkControl,
+    )
 }
 
 @Composable
 private fun ViewerDarkLoading(label: String) {
+    val media = viewerMediaColors()
     Row(
         modifier = Modifier.fillMaxWidth().padding(24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -312,85 +312,24 @@ private fun ViewerDarkLoading(label: String) {
     ) {
         CircularProgressIndicator(
             modifier = Modifier.size(20.dp),
-            color = ViewerOnDarkMuted,
+            color = media.onDarkMuted,
             strokeWidth = 2.dp,
         )
-        Text(label, color = ViewerOnDarkMuted, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-// ------------------------------------------------------------- action sheets
-
-@Composable
-private fun ViewerActionSheet(
-    title: String,
-    subtitle: String,
-    actions: List<ViewerAction>,
-    onDismiss: () -> Unit,
-) {
-    val palette = LocalClayPalette.current
-    ClayBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(top = 2.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = title,
-                color = palette.textPrimary,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(subtitle, color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(2.dp))
-            actions.forEach { action ->
-                ViewerActionRow(action) {
-                    action.onClick()
-                    onDismiss()
-                }
-            }
-        }
+        Text(label, color = media.onDarkMuted, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
-private fun ViewerActionRow(action: ViewerAction, onClick: () -> Unit) {
+private fun ViewerLoadingCard(label: String) {
     val palette = LocalClayPalette.current
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(shape)
-            .background(palette.surface)
-            .border(1.dp, palette.outline.copy(alpha = 0.55f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        Modifier.fillMaxSize().padding(16.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.accent.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = action.icon,
-                contentDescription = null,
-                tint = palette.accentDeep,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(action.label, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-            Text(action.detail, color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+        ClayCard(Modifier.fillMaxWidth()) {
+            Text(label, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(12.dp))
+            ClayProgressBar(progress = null)
         }
     }
 }
@@ -403,7 +342,6 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
     var dirty by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    var showActions by remember { mutableStateOf(false) }
     val palette = LocalClayPalette.current
 
     LaunchedEffect(entry.location.key) {
@@ -431,9 +369,9 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
             ClayIconButton(
-                icon = Icons.Outlined.MoreVert,
-                contentDescription = "More actions",
-                onClick = { showActions = true },
+                icon = Icons.Outlined.Share,
+                contentDescription = "Share",
+                onClick = { vm.share(listOf(entry)) },
                 tint = palette.textSecondary,
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
@@ -442,7 +380,7 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
         val body = text
         when {
             failed -> Box(
-                Modifier.fillMaxSize().padding(20.dp),
+                Modifier.fillMaxSize().padding(16.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 ClayCard(Modifier.fillMaxWidth()) {
@@ -453,19 +391,12 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
                     )
                 }
             }
-            body == null -> Box(
-                Modifier.fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                ClayCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-                    LoadingLine("Opening file…")
-                }
-            }
+            body == null -> ViewerLoadingCard("Opening file…")
             else -> Column(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 12.dp),
             ) {
                 ClayCard(
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -478,26 +409,31 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
                             dirty = true
                         },
                         modifier = Modifier.fillMaxSize(),
-                        textStyle = androidx.compose.ui.text.TextStyle(
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = palette.textPrimary,
                         ),
                         singleLine = false,
                         maxLines = Int.MAX_VALUE,
                         shape = MaterialTheme.shapes.medium,
-                        colors = anatejTextFieldColors(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.outline.copy(alpha = 0.85f),
+                            cursorColor = palette.accent,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary,
+                            focusedContainerColor = palette.surfaceRaised,
+                            unfocusedContainerColor = palette.surface,
+                        ),
                     )
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp)
-                        .clip(RoundedCornerShape(50))
+                        .padding(top = 12.dp)
+                        .clip(MaterialTheme.shapes.medium)
                         .background(palette.surfaceRaised.copy(alpha = 0.9f))
-                        .border(1.dp, palette.outline.copy(alpha = 0.6f), RoundedCornerShape(50))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .border(1.dp, palette.outline.copy(alpha = 0.6f), MaterialTheme.shapes.medium)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -510,25 +446,13 @@ fun TextEditorScreen(vm: FileManagerViewModel, entry: FileEntry) {
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = if (dirty) "UNSAVED" else "SAVED",
+                        text = if (dirty) "Unsaved changes" else "Saved",
                         color = if (dirty) palette.accentDeep else palette.textMuted,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
             }
         }
-    }
-    if (showActions) {
-        ViewerActionSheet(
-            title = entry.name,
-            subtitle = "Text file actions",
-            actions = listOf(
-                ViewerAction("Share", "Send a copy to another app", Icons.Outlined.Share) {
-                    vm.share(listOf(entry))
-                },
-            ),
-            onDismiss = { showActions = false },
-        )
     }
     if (confirmDiscard) {
         AnatejConfirmDialog(
@@ -553,8 +477,8 @@ fun ImageViewerScreen(vm: FileManagerViewModel, entry: FileEntry, entries: List<
         initialPage = initialIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
     ) { entries.size.coerceAtLeast(1) }
     val current = entries.getOrNull(pager.currentPage) ?: entry
-    var showActions by remember { mutableStateOf(false) }
     val palette = LocalClayPalette.current
+    val media = viewerMediaColors()
 
     ViewerScaffold(
         title = current.name,
@@ -564,7 +488,7 @@ fun ImageViewerScreen(vm: FileManagerViewModel, entry: FileEntry, entries: List<
         overlayHeader = true,
         actions = {
             ViewerDarkIconButton(Icons.Outlined.Share, "Share") { vm.share(listOf(current)) }
-            ViewerDarkIconButton(Icons.Outlined.MoreVert, "More actions") { showActions = true }
+            ViewerDarkIconButton(Icons.AutoMirrored.Outlined.OpenInNew, "Open with") { vm.openWith(current) }
         },
     ) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
@@ -579,24 +503,24 @@ fun ImageViewerScreen(vm: FileManagerViewModel, entry: FileEntry, entries: List<
                     .padding(bottom = 24.dp)
                     .clip(pillShape)
                     .background(ViewerDarkPanel.copy(alpha = 0.86f))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), pillShape)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .border(1.dp, media.onDark.copy(alpha = 0.10f), pillShape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (entries.size <= 12) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         entries.forEachIndexed { index, _ ->
                             val active = index == pager.currentPage
                             Box(
                                 Modifier
-                                    .width(if (active) 18.dp else 6.dp)
-                                    .height(if (active) 8.dp else 6.dp)
+                                    .width(if (active) 16.dp else 8.dp)
+                                    .height(8.dp)
                                     .clip(pillShape)
                                     .background(
-                                        if (active) palette.accentBright else ViewerOnDarkFaint.copy(alpha = 0.55f),
+                                        if (active) palette.accentBright else media.onDarkFaint.copy(alpha = 0.55f),
                                     ),
                             )
                         }
@@ -604,24 +528,12 @@ fun ImageViewerScreen(vm: FileManagerViewModel, entry: FileEntry, entries: List<
                 } else {
                     Text(
                         text = "${pager.currentPage + 1} / ${entries.size}",
-                        color = ViewerOnDark,
+                        color = media.onDark,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
         }
-    }
-    if (showActions) {
-        ViewerActionSheet(
-            title = current.name,
-            subtitle = "Image actions",
-            actions = listOf(
-                ViewerAction("Open with", "Hand this image to another app", Icons.AutoMirrored.Outlined.OpenInNew) {
-                    vm.openWith(current)
-                },
-            ),
-            onDismiss = { showActions = false },
-        )
     }
 }
 
@@ -689,7 +601,6 @@ private data class PdfResult(
 fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
     val context = LocalContext.current
     val palette = LocalClayPalette.current
-    var showActions by remember { mutableStateOf(false) }
     val result by produceState<PdfResult?>(null, entry.location.key) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -723,7 +634,7 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
 
     ViewerScaffold(
         title = entry.name,
-        subtitle = result?.pages?.takeIf { it.isNotEmpty() }?.let { "${it.size} pages" } ?: "PDF document",
+        subtitle = result?.pages?.takeIf { it.isNotEmpty() }?.let { countLabel(it.size, "page") } ?: "",
         onBack = { vm.navigateBack() },
         actions = {
             ClayIconButton(
@@ -734,26 +645,19 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
             ClayIconButton(
-                icon = Icons.Outlined.MoreVert,
-                contentDescription = "More actions",
-                onClick = { showActions = true },
-                tint = palette.accentDeep,
+                icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = "Open with",
+                onClick = { vm.openWith(entry) },
+                tint = palette.textSecondary,
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
         },
     ) {
         val pdf = result
         when {
-            pdf == null -> Box(
-                Modifier.fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                ClayCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-                    LoadingLine("Rendering PDF…")
-                }
-            }
+            pdf == null -> ViewerLoadingCard("Rendering PDF…")
             pdf.error != null -> Box(
-                Modifier.fillMaxSize().padding(20.dp),
+                Modifier.fillMaxSize().padding(16.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 ClayCard(Modifier.fillMaxWidth()) {
@@ -766,8 +670,8 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
             }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(pdf.pages) { index, page ->
                     ClayCard(
@@ -778,6 +682,7 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                             bitmap = page,
                             contentDescription = "Page ${index + 1}",
                             contentScale = ContentScale.FillWidth,
+                            // Fixed white backdrop for rendered PDF pages.
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
@@ -787,24 +692,12 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                             text = "Page ${index + 1}",
                             color = palette.textMuted,
                             style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(start = 6.dp, top = 8.dp),
+                            modifier = Modifier.padding(start = 8.dp, top = 8.dp),
                         )
                     }
                 }
             }
         }
-    }
-    if (showActions) {
-        ViewerActionSheet(
-            title = entry.name,
-            subtitle = "PDF actions",
-            actions = listOf(
-                ViewerAction("Open with", "Hand this document to another app", Icons.AutoMirrored.Outlined.OpenInNew) {
-                    vm.openWith(entry)
-                },
-            ),
-            onDismiss = { showActions = false },
-        )
     }
 }
 
@@ -819,7 +712,7 @@ fun MediaPlayerScreen(vm: FileManagerViewModel, entry: FileEntry) {
 
     ViewerScaffold(
         title = entry.name,
-        subtitle = if (video) "Video" else "Audio",
+        subtitle = "",
         onBack = { vm.navigateBack() },
         dark = true,
         actions = {
@@ -843,6 +736,7 @@ fun MediaPlayerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                         }
                     }
                 },
+                // Fixed black letterbox behind video frames.
                 modifier = Modifier.fillMaxSize().background(Color.Black),
             )
         } else {
@@ -855,6 +749,7 @@ fun MediaPlayerScreen(vm: FileManagerViewModel, entry: FileEntry) {
 private fun AudioPlayer(uri: Uri, entry: FileEntry) {
     val context = LocalContext.current
     val palette = LocalClayPalette.current
+    val media = viewerMediaColors()
     var prepared by remember(uri) { mutableStateOf(false) }
     var playing by remember(uri) { mutableStateOf(false) }
     var duration by remember(uri) { mutableIntStateOf(0) }
@@ -893,17 +788,17 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
-            .padding(top = 20.dp, bottom = 32.dp),
+            .padding(top = 24.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val artShape = RoundedCornerShape(52.dp)
+        val artShape = MaterialTheme.shapes.extraLarge
         Box(
             Modifier
                 .size(168.dp)
                 .clip(artShape)
-                .background(Brush.verticalGradient(listOf(ViewerDarkPanel, ViewerDarkCanvas)))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), artShape),
+                .background(ViewerDarkPanel)
+                .border(1.dp, media.onDark.copy(alpha = 0.10f), artShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -913,22 +808,16 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
                 modifier = Modifier.size(72.dp),
             )
         }
-        Text(
-            text = entry.name,
-            color = ViewerOnDark,
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-        )
-        Text(formatBytes(entry.size), color = ViewerOnDarkMuted, style = MaterialTheme.typography.bodySmall)
+        Text(formatBytes(entry.size), color = media.onDarkMuted, style = MaterialTheme.typography.bodySmall)
 
-        val cardShape = RoundedCornerShape(28.dp)
+        val cardShape = MaterialTheme.shapes.large
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
                 .background(ViewerDarkPanel)
-                .border(1.dp, Color.White.copy(alpha = 0.10f), cardShape)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .border(1.dp, media.onDark.copy(alpha = 0.10f), cardShape)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Slider(
@@ -942,22 +831,22 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
                 colors = SliderDefaults.colors(
                     thumbColor = palette.accentBright,
                     activeTrackColor = palette.accentBright,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                    inactiveTrackColor = media.onDark.copy(alpha = 0.18f),
                     activeTickColor = Color.Transparent,
                     inactiveTickColor = Color.Transparent,
                 ),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(clock(position), color = ViewerOnDarkMuted, style = MaterialTheme.typography.labelMedium)
-                Text(clock(duration), color = ViewerOnDarkMuted, style = MaterialTheme.typography.labelMedium)
+                Text(clock(position), color = media.onDarkMuted, style = MaterialTheme.typography.labelMedium)
+                Text(clock(duration), color = media.onDarkMuted, style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(76.dp)
+                    .size(72.dp)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(palette.accentBright, palette.accent)))
+                    .background(Brush.verticalGradient(listOf(palette.accent, palette.accentDeep)))
                     .border(1.dp, palette.accentDeep.copy(alpha = 0.45f), CircleShape)
                     .clickable(role = Role.Button) {
                         val media = player ?: return@clickable
@@ -982,7 +871,7 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
         if (error != null) {
             Text(
                 text = error.orEmpty(),
-                color = ViewerOnDarkError,
+                color = media.onDarkError,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
             )
@@ -1005,7 +894,6 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
     var password by remember(entry.location.key) { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
-    var showActions by remember { mutableStateOf(false) }
     val palette = LocalClayPalette.current
 
     LaunchedEffect(entry.location.key, retry) {
@@ -1016,36 +904,22 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
 
     ViewerScaffold(
         title = entry.name,
-        subtitle = listing?.let { "${it.entries.size} entries · ${formatBytes(it.totalSize)}" } ?: "Archive",
+        subtitle = listing?.let { countLabel(it.entries.size, "entry", "entries") + " · " + formatBytes(it.totalSize) } ?: "",
         onBack = { vm.navigateBack() },
         actions = {
             ClayIconButton(
-                icon = Icons.Outlined.Archive,
-                contentDescription = "Extract",
-                onClick = { vm.requestExtraction(entry, password.ifBlank { null }) },
-                tint = palette.accentDeep,
-                containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
-            )
-            ClayIconButton(
-                icon = Icons.Outlined.MoreVert,
-                contentDescription = "More actions",
-                onClick = { showActions = true },
+                icon = Icons.Outlined.Share,
+                contentDescription = "Share",
+                onClick = { vm.share(listOf(entry)) },
                 tint = palette.textSecondary,
                 containerColor = palette.surfaceSoft.copy(alpha = 0.55f),
             )
         },
     ) {
         when {
-            loading -> Box(
-                Modifier.fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                ClayCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
-                    LoadingLine("Reading archive…")
-                }
-            }
+            loading -> ViewerLoadingCard("Reading archive…")
             listing == null -> Box(
-                Modifier.fillMaxSize().padding(20.dp),
+                Modifier.fillMaxSize().padding(16.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 ClayCard(Modifier.fillMaxWidth()) {
@@ -1058,83 +932,76 @@ fun ArchiveViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
             }
             else -> {
                 val archive = listing!!
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (archive.note != null || archive.encrypted) {
-                        item {
-                            ClayCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(18.dp),
-                            ) {
-                                val note = archive.note
-                                if (note != null) {
-                                    Text(note, color = palette.accentDeep, style = MaterialTheme.typography.bodyMedium)
-                                    Spacer(Modifier.height(10.dp))
-                                }
-                                AnatejTextField(
-                                    value = password,
-                                    onValueChange = { password = it },
-                                    label = "Archive password (if required)",
-                                    singleLine = true,
-                                    imeAction = ImeAction.Done,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (archive.note != null || archive.encrypted) {
+                            item {
+                                ClayCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(16.dp),
+                                ) {
+                                    val note = archive.note
+                                    if (note != null) {
+                                        Text(note, color = palette.accentDeep, style = MaterialTheme.typography.bodyMedium)
+                                        Spacer(Modifier.height(12.dp))
+                                    }
+                                    AnatejTextField(
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        label = "Archive password",
+                                        singleLine = true,
+                                        imeAction = ImeAction.Done,
+                                        keyboardActions = KeyboardActions(onDone = { retry++ }),
+                                    )
+                                    Spacer(Modifier.height(12.dp))
                                     ClayButton(
                                         text = "Retry",
                                         onClick = { retry++ },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.fillMaxWidth(),
                                         tonal = true,
-                                    )
-                                    ClayButton(
-                                        text = "Extract",
-                                        onClick = { vm.requestExtraction(entry, password.ifBlank { null }) },
-                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
                         }
-                    }
-                    if (archive.entries.isEmpty()) {
-                        item {
-                            ClayCard(Modifier.fillMaxWidth()) {
-                                EmptyState(
-                                    icon = Icons.Outlined.Archive,
-                                    title = "Empty archive",
-                                    message = "There is nothing to extract.",
-                                )
+                        if (archive.entries.isEmpty()) {
+                            item {
+                                ClayCard(Modifier.fillMaxWidth()) {
+                                    EmptyState(
+                                        icon = Icons.Outlined.Archive,
+                                        title = "Empty archive",
+                                        message = "There is nothing to extract.",
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(archive.entries) { _, item ->
+                                ArchiveEntryRow(item)
                             }
                         }
-                    } else {
-                        itemsIndexed(archive.entries) { _, item ->
-                            ArchiveEntryRow(item)
-                        }
                     }
+                    ClayButton(
+                        text = "Extract archive",
+                        onClick = { vm.requestExtraction(entry, password.ifBlank { null }) },
+                        icon = Icons.Outlined.Archive,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 16.dp),
+                    )
                 }
             }
         }
-    }
-    if (showActions) {
-        ViewerActionSheet(
-            title = entry.name,
-            subtitle = "Archive actions",
-            actions = listOf(
-                ViewerAction("Share", "Send this archive to another app", Icons.Outlined.Share) {
-                    vm.share(listOf(entry))
-                },
-            ),
-            onDismiss = { showActions = false },
-        )
     }
 }
 
 @Composable
 private fun ArchiveEntryRow(item: ArchiveEntry) {
     val palette = LocalClayPalette.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = MaterialTheme.shapes.medium
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1142,44 +1009,19 @@ private fun ArchiveEntryRow(item: ArchiveEntry) {
             .clip(shape)
             .background(palette.surfaceRaised.copy(alpha = 0.72f))
             .border(1.dp, palette.outline.copy(alpha = 0.50f), shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(
-                    if (item.isDirectory) {
-                        palette.accent.copy(alpha = 0.12f)
-                    } else {
-                        palette.surfaceSoft.copy(alpha = 0.75f)
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (item.isDirectory) {
-                    Icons.Outlined.Folder
-                } else {
-                    Icons.AutoMirrored.Outlined.InsertDriveFile
-                },
-                contentDescription = null,
-                tint = if (item.isDirectory) palette.accentDeep else palette.textMuted,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Spacer(Modifier.width(11.dp))
         Text(
-            text = item.name,
-            color = palette.textPrimary,
+            text = if (item.isDirectory && !item.name.endsWith("/")) item.name + "/" else item.name,
+            color = if (item.isDirectory) palette.accentDeep else palette.textPrimary,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (!item.isDirectory) {
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = formatBytes(item.size),
                 color = palette.textMuted,
@@ -1188,3 +1030,6 @@ private fun ArchiveEntryRow(item: ArchiveEntry) {
         }
     }
 }
+
+private fun countLabel(count: Int, singular: String, plural: String = singular + "s"): String =
+    "$count ${if (count == 1) singular else plural}"

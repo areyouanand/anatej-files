@@ -33,22 +33,17 @@ import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.ClayProgressBar
-import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.Mint
-import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.SurfaceRaised
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
+import com.anatej.filemanager.ui.theme.LocalClayPalette
 
 @Composable
 fun OperationProgressContent(operation: OperationState) {
-    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    val palette = LocalClayPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (operation.bytesTotal > 0L) {
             Text(
                 "Overall · " + formatBytes(operation.bytesCopied) + " of " + formatBytes(operation.bytesTotal) +
                     " (" + ((operation.bytesCopied * 100L) / operation.bytesTotal) + "%)",
-                color = TextSecondary,
+                color = palette.textSecondary,
                 style = MaterialTheme.typography.labelMedium,
             )
             ClayProgressBar(
@@ -60,7 +55,7 @@ fun OperationProgressContent(operation: OperationState) {
         }
         Text(
             operation.detail,
-            color = TextPrimary,
+            color = palette.textPrimary,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -69,60 +64,72 @@ fun OperationProgressContent(operation: OperationState) {
             Text(
                 "Current file · " + formatBytes(operation.fileBytesCopied) + " of " + formatBytes(operation.fileBytesTotal) +
                     " (" + ((operation.fileBytesCopied * 100L) / operation.fileBytesTotal) + "%)",
-                color = TextSecondary,
+                color = palette.textSecondary,
                 style = MaterialTheme.typography.labelMedium,
             )
             ClayProgressBar(
                 progress = (operation.fileBytesCopied.toFloat() / operation.fileBytesTotal).coerceIn(0f, 1f),
                 modifier = Modifier.fillMaxWidth(),
-                color = Mint,
+                color = palette.secondary,
             )
         }
         if (operation.bytesPerSecond > 0L || operation.etaSeconds != null) {
             val rate = if (operation.bytesPerSecond > 0L) formatBytes(operation.bytesPerSecond) + "/s" else "Calculating…"
             val remaining = operation.etaSeconds?.let(::formatEta) ?: "Calculating…"
-            Text("$rate · $remaining remaining", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+            Text("$rate · $remaining remaining", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
         }
         if (operation.total > 0) {
-            Text(operation.current.toString() + " of " + operation.total + " items", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+            Text(operation.current.toString() + " of " + operation.total + " items", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
 
 @Composable
 fun TaskTrayPill(operation: OperationState, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ClayCard(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)) {
-        Box(Modifier.size(38.dp).clip(MaterialTheme.shapes.large).background(Gold.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(if (operation.progress != null) ((operation.progress * 100).toInt()).toString() + "%" else "•••", color = Gold, style = MaterialTheme.typography.labelMedium)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(operation.title, color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(operation.detail, color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (operation.bytesPerSecond > 0L) {
-            Text(formatBytes(operation.bytesPerSecond) + "/s", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+    val palette = com.anatej.filemanager.ui.theme.LocalClayPalette.current
+    ClayCard(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(MaterialTheme.shapes.large).background(palette.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Text(if (operation.progress != null) ((operation.progress * 100).toInt()).toString() + "%" else "…", color = palette.accent, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(operation.title, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(operation.detail, color = palette.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (operation.bytesPerSecond > 0L) {
+                Text(formatBytes(operation.bytesPerSecond) + "/s", color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
 
 @Composable
 fun TaskTraySheet(operation: OperationState, onCancel: () -> Unit, onDismiss: () -> Unit) {
+    val palette = LocalClayPalette.current
     ClayBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(operation.title, color = TextPrimary, style = MaterialTheme.typography.headlineSmall)
-                    Text("You can keep browsing while this runs", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    operation.title,
+                    color = palette.textPrimary,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, "Close task details", tint = palette.textMuted)
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close task details", tint = TextMuted) }
             }
             OperationProgressContent(operation)
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onCancel, enabled = operation.cancellable) { Text("Cancel operation", color = Gold) }
+                TextButton(onClick = onCancel, enabled = operation.cancellable) {
+                    Text("Cancel", color = palette.accentDeep)
+                }
             }
         }
     }

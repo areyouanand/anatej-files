@@ -6,7 +6,7 @@ browsing, archives, a recycle bin, storage analysis, app backups, built-in viewe
 and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.3.0
+- **Version:** 1.4.0
 - **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
 - **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, unified claymorphism design system
 - **License:** GPL-3.0
@@ -73,16 +73,21 @@ and password-based file encryption.
 - **About screen** with version, package, feature list, privacy notes, licence and credits
 - **Operations centre** with byte-level progress, transfer speed, ETA, cancellation, failure details, and retry
 - **File organizer** with dry-run preview, type/extension/date/size grouping, recursive scans, structure preservation, presets, move/copy, hidden-file and conflict controls
-- **Cleanup tools** for duplicate files, empty folders, large files, and old files with recycle-bin actions
+- **Cleanup tools** for duplicate files, empty folders, large files, and old files with recycle-bin actions. Known limitation: **Change source** currently opens the Files screen until a dedicated cleanup folder picker exists
+- **In-app update check** from GitHub releases in the About screen (release builds only): compares versions, downloads the universal APK, verifies its SHA-256 against the release `SHA256SUMS.txt`, and installs over the existing app
 - Persistent operation history across restarts
-- Home dashboard with global search, pinned places, recents, categories, and a storage hero
-- Compact floating bottom navigation with an adjacent separate Add/Paste FAB, single paste action, and a More command sheet for tools and settings
+- Home dashboard with a storage hero, recent files, categories, and a Home tools row (Analyzer, Organize, Cleanup)
+- Compact floating bottom navigation with an adjacent separate Add/Paste FAB, single paste action, and a More sheet for tools and preferences
+- **Lavender vector launcher icon** with an adaptive foreground/background and a monochrome layer for themed icons
 
 ### Claymorphism and motion
 
 The app uses cohesive light and dark clay palettes: warm pastel surfaces, large rounded corners,
 layered soft shadows, recessed fields and progress tracks, and tactile press feedback.
 
+- **Unified clay UI**: a single home per action, a More sheet for tools and preferences, grouped Settings, and the Home tools row
+- **Stable layout**: no layout shifts during selection, copy, paste, refresh, or tab changes (reserved selection bar and fixed FAB slot)
+- **Animations**: sliding bottom-bar selection pill, FAB fade/scale, staggered Home appearance, and list-item motion — all reduced-motion aware
 - **System / Light / Dark / Scheduled** mode with a live preview card and quick toggle
 - Six clay accent families: Lavender, Mint, Sky, Rose, Amber, Ocean
 - Material You dynamic accent on Android 12+, with automatic contrast correction
@@ -104,6 +109,7 @@ The following Solid File Explorer features are deliberately listed rather than c
 - Password-protected **ZIP** creation/extraction (7z and RAR passwords work)
 - SMB share discovery (enter a share path such as `/share/folder`)
 - Cloud sync accounts beyond Android's SAF providers
+- A dedicated cleanup folder picker (Cleanup's **Change source** opens the Files screen)
 - Home-screen widgets
 
 ## Build
@@ -240,13 +246,12 @@ a device/emulator. Run both with:
 
 ## Status
 
-**1.3.0 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** This release adds
-two full-width swipeable file windows with remembered paths on launch, cross-window copy/cut/paste,
-drag-and-drop ghost feedback with Move/Copy confirmation, archive extraction preflight with
-space-saving ZIP batch extraction, persistent operation history, an organizer/cleanup suite, and
-expanded clay theme controls. It was exercised on the OnePlus Pad (OPD2203, Android 15): dual-window
-swiping, path restoration, cross-window cut/paste, drag-select, drag/drop, archive preflight, theme
-controls, and the floating navigation/FAB layout.
+**1.4.0 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** This release adds
+a unified clay UI pass with single-home actions, the More sheet, grouped Settings, and the Home
+tools row; a no-shift layout; selection-pill, FAB-fade, and Home animations; a lavender vector
+launcher icon with a monochrome layer; and an in-app update check from GitHub releases. The signed
+release was verified on the OnePlus Pad (OPD2203, Android 15), including no-shift measurements
+(all items and bars 0 px delta) and the update-flow code path (on-device install still to verify).
 
 ## License
 

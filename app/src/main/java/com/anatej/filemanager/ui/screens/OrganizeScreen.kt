@@ -1,10 +1,8 @@
 package com.anatej.filemanager.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,11 +26,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Rule
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +57,8 @@ import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayDialog
 import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayScreenHeader
+import com.anatej.filemanager.ui.ClaySwitch
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.GhostButton
 import com.anatej.filemanager.ui.SectionLabel
@@ -78,47 +75,41 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
     var expandedGroup by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Organize files", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
-                Text("Preview first, then move or copy with confidence", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        ClayScreenHeader(
+            title = "Organize",
+            navigationIcon = {
+                ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
+            },
+        )
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp, 4.dp, 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 ClayCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).clip(MaterialTheme.shapes.large).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(24.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Source folder", color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
-                            Text(source?.path ?: "Choose a folder", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("Source folder", color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
+                        Text(source?.path ?: "Choose a folder", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton("Choose folder", onClick = {
+                    Spacer(Modifier.height(12.dp))
+                    GhostButton(
+                        text = "Change source",
+                        onClick = {
                             vm.openOrganizePicker(source)
                             showFolderPicker = true
-                        })
-                        GhostButton("Back to Files", onClick = vm::onBrowser)
-                    }
+                        },
+                        icon = Icons.Outlined.FolderOpen,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
             item {
                 SectionLabel("Organize by")
-                Spacer(Modifier.height(7.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OrganizationStrategy.entries.forEach { strategy ->
                         ClayChip(strategy.label, options.strategy == strategy, { vm.updateOrganizeOptions(options.copy(strategy = strategy)) })
                     }
@@ -132,14 +123,14 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                     },
                     color = palette.textMuted,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
 
             item {
                 SectionLabel("Presets")
-                Spacer(Modifier.height(7.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     builtInOrganizationPresets().forEach { preset ->
                         ClayChip(preset.name, false, {
                             vm.updateOrganizeOptions(
@@ -156,21 +147,20 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
 
             item {
                 SectionLabel("Action")
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OrganizationAction.entries.forEach { action ->
                         ClayChip(
                             action.label,
                             options.action == action,
                             { vm.updateOrganizeOptions(options.copy(action = action)) },
-                            leadingIcon = if (action == OrganizationAction.MOVE) Icons.AutoMirrored.Outlined.DriveFileMove else Icons.Outlined.ContentCopy,
                         )
                     }
                 }
             }
 
             item {
-                ClayCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                ClayCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
                             value = options.recursive,
@@ -181,9 +171,9 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("Include subfolders", color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge)
-                            Text("Recursively scan files inside subfolders", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("Scan files inside subfolders", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = options.recursive, onCheckedChange = null)
+                        ClaySwitch(checked = options.recursive, onCheckedChange = null)
                     }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
@@ -196,15 +186,15 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("Preserve folder structure", color = if (options.recursive) palette.textPrimary else palette.textMuted, style = MaterialTheme.typography.bodyLarge)
-                            Text("Keep relative subfolders inside each destination group", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("Keep subfolders inside each destination", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = options.preserveStructure && options.recursive, onCheckedChange = null, enabled = options.recursive)
+                        ClaySwitch(checked = options.preserveStructure && options.recursive, onCheckedChange = null, enabled = options.recursive)
                     }
                 }
             }
 
             item {
-                ClayCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                ClayCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
                             value = options.includeHidden,
@@ -213,32 +203,31 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                         ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.Visibility, null, tint = palette.accentDeep, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Include hidden files", color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge)
-                            Text("Also organize hidden dotfiles", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = options.includeHidden, onCheckedChange = null)
+                        Text("Include hidden files", color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        ClaySwitch(checked = options.includeHidden, onCheckedChange = null)
                     }
                 }
             }
 
             item {
                 SectionLabel("When a name already exists")
-                Spacer(Modifier.height(7.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ConflictPolicy.entries.filter { it != ConflictPolicy.MERGE }.forEach { policy ->
                         ClayChip(policy.label(), options.conflictPolicy == policy, { vm.updateOrganizeOptions(options.copy(conflictPolicy = policy)) })
                     }
                 }
             }
 
+            item {
+                SectionLabel("Preview")
+            }
+
             when {
                 vm.organizeLoading -> item {
                     ClayCard {
                         Text("Preparing preview…", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         ClayProgressBar(progress = null)
                     }
                 }
@@ -254,10 +243,10 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                         ClayCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.CheckCircle, null, tint = palette.secondary, modifier = Modifier.size(24.dp))
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(plan.totalFiles.toString() + " files ready", color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                                    Text(formatBytes(plan.totalBytes) + " · " + plan.groups.size + " destination folders", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                                    Text(countLabel(plan.totalFiles, "file") + " ready", color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                                    Text(formatBytes(plan.totalBytes) + " · " + countLabel(plan.groups.size, "destination folder"), color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
@@ -270,18 +259,18 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                         )
                     }
                     if (plan.skipped > 0) {
-                        item { Text(plan.skipped.toString() + " item(s) skipped (folders or hidden files)", color = palette.textMuted, style = MaterialTheme.typography.bodySmall) }
+                        item { Text(countLabel(plan.skipped, "item") + " skipped (folders or hidden files)", color = palette.textMuted, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
         }
 
         ClayButton(
-            text = if (options.action == OrganizationAction.MOVE) "Move " + (plan?.totalFiles ?: 0) + " files" else "Copy " + (plan?.totalFiles ?: 0) + " files",
+            text = if (options.action == OrganizationAction.MOVE) "Move " + countLabel(plan?.totalFiles ?: 0, "file") else "Copy " + countLabel(plan?.totalFiles ?: 0, "file"),
             onClick = { if (options.action == OrganizationAction.MOVE) confirmMove = true else vm.executeOrganization() },
             enabled = plan != null && plan.groups.isNotEmpty() && !vm.organizeLoading,
             icon = if (options.action == OrganizationAction.MOVE) Icons.AutoMirrored.Outlined.DriveFileMove else Icons.Outlined.ContentCopy,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
 
@@ -290,7 +279,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
             onDismissRequest = { vm.closeOrganizePicker(); showFolderPicker = false },
             title = "Choose source folder",
             message = vm.organizePickerPath?.path ?: "Loading…",
-            confirmLabel = "Organize this folder",
+            confirmLabel = "Use this folder",
             onConfirm = { vm.selectOrganizeFolder(); showFolderPicker = false },
             dismissLabel = "Cancel",
             onDismiss = { vm.closeOrganizePicker() },
@@ -302,7 +291,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                     GhostButton("Up", onClick = vm::organizePickerUp)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        if (vm.organizePickerFolders.isEmpty() && !vm.organizePickerLoading) "No subfolders" else vm.organizePickerFolders.size.toString() + " folders",
+                        if (vm.organizePickerFolders.isEmpty() && !vm.organizePickerLoading) "No subfolders" else countLabel(vm.organizePickerFolders.size, "folder"),
                         color = palette.textMuted,
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -312,17 +301,17 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(vm.organizePickerFolders, key = { it.location.key }) { folder ->
                             Row(
                                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
                                     vm.navigateOrganizePicker(folder.location as Location.Local)
-                                }.padding(horizontal = 8.dp, vertical = 10.dp),
+                                }.padding(horizontal = 8.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(10.dp))
+                                Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(12.dp))
                                 Text(folder.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -336,7 +325,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { confirmMove = false },
             title = "Move files into folders?",
-            message = "The previewed files will be moved out of the source folder into the shown subfolders. Existing names follow your selected conflict policy.",
+            message = "Moves the previewed files into the folders shown. Existing names follow your conflict policy.",
             confirmLabel = "Move files",
             onConfirm = { vm.executeOrganization() },
             dismissLabel = "Cancel",
@@ -350,24 +339,27 @@ private fun OrganizationGroupCard(group: OrganizationGroup, expanded: Boolean, o
     ClayCard(
         onClick = onToggle,
         modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(23.dp))
-            Spacer(Modifier.width(11.dp))
+            Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(group.destinationName, color = palette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(group.entries.size.toString() + " files · " + formatBytes(group.totalBytes), color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                Text(countLabel(group.entries.size, "file") + " · " + formatBytes(group.totalBytes), color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
             }
             Text(if (expanded) "Hide" else "Preview", color = palette.accentDeep, style = MaterialTheme.typography.labelMedium)
         }
         if (expanded) {
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(8.dp))
             group.entries.take(5).forEach { entry -> Text("• " + entry.name, color = palette.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             if (group.entries.size > 5) Text("and " + (group.entries.size - 5) + " more…", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
+
+private fun countLabel(count: Int, singular: String, plural: String = singular + "s"): String =
+    "$count ${if (count == 1) singular else plural}"
 
 private fun ConflictPolicy.label(): String = when (this) {
     ConflictPolicy.KEEP_BOTH -> "Keep both"

@@ -1,9 +1,7 @@
 package com.anatej.filemanager.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +21,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.CleanupCategory
@@ -49,9 +44,10 @@ import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayDialog
 import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.ClayProgressBar
+import com.anatej.filemanager.ui.ClayScreenHeader
 import com.anatej.filemanager.ui.EmptyState
+import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.GhostButton
-import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 
 @Composable
@@ -62,40 +58,44 @@ fun CleanupScreen(vm: FileManagerViewModel) {
     val recycle = vm.recycleBin()
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Cleanup tools", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
-                Text("Find duplicates, empty folders, and large or old files", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        ClayScreenHeader(
+            title = "Cleanup",
+            navigationIcon = {
+                ClayIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", vm::navigateBack, tint = palette.textSecondary)
+            },
+            actions = {
+                ClayIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = "Scan again",
+                    onClick = vm::scanCleanup,
+                    tint = palette.accentDeep,
+                )
+            },
+        )
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp, 4.dp, 20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 ClayCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.large).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.FolderOpen, null, tint = palette.accentDeep, modifier = Modifier.size(23.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Scanning folder", color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
-                            Text(vm.cleanupSource?.path ?: "Downloads", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        ClayIconButton(Icons.Outlined.Refresh, "Scan again", vm::scanCleanup)
+                    Column(Modifier.fillMaxWidth()) {
+                        Text("Scanning folder", color = palette.textMuted, style = MaterialTheme.typography.labelMedium)
+                        Text(vm.cleanupSource?.path ?: "Downloads", color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Spacer(Modifier.height(10.dp))
-                    GhostButton("Back to Files to choose another folder", onClick = vm::onBrowser)
+                    Spacer(Modifier.height(12.dp))
+                    GhostButton(
+                        text = "Change source",
+                        onClick = vm::onBrowser,
+                        icon = Icons.Outlined.FolderOpen,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
             item {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CleanupCategory.entries.forEach { category ->
                         ClayChip(category.label, vm.cleanupCategory == category, { vm.updateCleanupCategory(category) })
                     }
@@ -105,16 +105,16 @@ fun CleanupScreen(vm: FileManagerViewModel) {
             when (vm.cleanupCategory) {
                 CleanupCategory.DUPLICATES -> {
                     item {
-                        Text("Duplicate files are matched by size and SHA-256 content. The first copy in each group is kept.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("Matched by size and SHA-256. The first copy in each group is kept.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (!vm.cleanupScanning && vm.cleanupDuplicates.isNotEmpty()) {
                         item {
                             val extras = vm.duplicateExtras()
                             val reclaim = extras.sumOf { it.size }
                             ClayCard {
-                                Text(vm.cleanupDuplicates.size.toString() + " duplicate groups", color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                                Text(extras.size.toString() + " extra copies · " + formatBytes(reclaim) + " recoverable", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.height(10.dp))
+                                Text(countLabel(vm.cleanupDuplicates.size, "duplicate group"), color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                                Text(countLabel(extras.size, "extra copy", "extra copies") + " · " + formatBytes(reclaim) + " recoverable", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(12.dp))
                                 ClayButton(
                                     text = if (recycle) "Move duplicate copies to recycle bin" else "Delete duplicate copies",
                                     onClick = { pendingDelete = extras to "Remove duplicate copies" },
@@ -132,13 +132,13 @@ fun CleanupScreen(vm: FileManagerViewModel) {
                 }
                 CleanupCategory.EMPTY_FOLDERS -> {
                     item {
-                        Text("Empty folders contain no files or subfolders. Symlinks are ignored.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("Folders with no files or subfolders. Symlinks are ignored.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (!vm.cleanupScanning && vm.cleanupEmptyFolders.isNotEmpty()) {
                         item {
                             ClayCard {
-                                Text(vm.cleanupEmptyFolders.size.toString() + " empty folders", color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(10.dp))
+                                Text(countLabel(vm.cleanupEmptyFolders.size, "empty folder"), color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(12.dp))
                                 ClayButton(
                                     text = if (recycle) "Move empty folders to recycle bin" else "Delete empty folders",
                                     onClick = { pendingDelete = vm.cleanupEmptyFolders to "Remove empty folders" },
@@ -148,13 +148,13 @@ fun CleanupScreen(vm: FileManagerViewModel) {
                             }
                         }
                         items(vm.cleanupEmptyFolders, key = { it.location.key }) { folder ->
-                            EntryCard(folder, trailing = folder.location.key.substringAfter(':').trimStart('/'))
+                            EntryCard(folder, trailing = null)
                         }
                     }
                 }
                 CleanupCategory.LARGE_FILES -> {
                     item {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("10 MB" to 10L * 1024 * 1024, "100 MB" to 100L * 1024 * 1024, "1 GB" to 1024L * 1024 * 1024).forEach { (label, bytes) ->
                                 ClayChip(label, vm.cleanupMinLargeBytes == bytes, { vm.updateCleanupMinLargeBytes(bytes) })
                             }
@@ -171,7 +171,7 @@ fun CleanupScreen(vm: FileManagerViewModel) {
                 }
                 CleanupCategory.OLD_FILES -> {
                     item {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("30 days" to 30, "90 days" to 90, "1 year" to 365).forEach { (label, days) ->
                                 ClayChip(label, vm.cleanupAgeDays == days, { vm.updateCleanupAgeDays(days) })
                             }
@@ -192,10 +192,8 @@ fun CleanupScreen(vm: FileManagerViewModel) {
                 item {
                     ClayCard {
                         Text("Scanning folder…", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         ClayProgressBar(progress = null)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Large folders can take a while. Results appear as soon as the scan finishes.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             } else if (vm.cleanupError != null) {
@@ -229,9 +227,8 @@ fun CleanupScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { pendingDelete = null },
             title = label + "?",
-            message = entries.size.toString() + " item(s) will be " +
-                (if (recycle) "moved to the recycle bin" else "permanently deleted") +
-                ". This cannot be undone from the file list.",
+            message = countLabel(entries.size, "item") +
+                if (recycle) " will be moved to the recycle bin." else " will be permanently deleted. This cannot be undone.",
             confirmLabel = if (recycle) "Move to recycle bin" else "Delete permanently",
             destructive = true,
             onConfirm = { vm.cleanupDelete(entries, label) },
@@ -240,14 +237,17 @@ fun CleanupScreen(vm: FileManagerViewModel) {
     }
 }
 
+private fun countLabel(count: Int, singular: String, plural: String = singular + "s"): String =
+    "$count ${if (count == 1) singular else plural}"
+
 @Composable
 private fun DuplicateGroupCard(group: DuplicateGroup, expanded: Boolean, onToggle: () -> Unit) {
     val palette = LocalClayPalette.current
-    ClayCard(onClick = onToggle, contentPadding = PaddingValues(14.dp)) {
+    ClayCard(onClick = onToggle, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(formatBytes(group.size) + " each", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text(group.files.size.toString() + " matching files", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
+                Text(countLabel(group.files.size, "matching file"), color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
             }
             Text(if (expanded) "Hide" else "Preview", color = palette.accentDeep, style = MaterialTheme.typography.labelMedium)
         }
@@ -262,7 +262,6 @@ private fun DuplicateGroupCard(group: DuplicateGroup, expanded: Boolean, onToggl
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text("Hash: " + group.hash.take(16) + "…", color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -270,20 +269,24 @@ private fun DuplicateGroupCard(group: DuplicateGroup, expanded: Boolean, onToggl
 @Composable
 private fun EntryCard(
     entry: FileEntry,
-    trailing: String,
+    trailing: String?,
     onReveal: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
     val palette = LocalClayPalette.current
     ClayCard(
         onClick = onReveal,
-        contentPadding = PaddingValues(13.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            FileGlyph(entry, 40.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(entry.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(entry.location.key.substringAfter(':').trimStart('/'), color = palette.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(trailing, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+                if (trailing != null) {
+                    Text(trailing, color = palette.textSecondary, style = MaterialTheme.typography.labelMedium)
+                }
             }
             if (onDelete != null) {
                 ClayIconButton(Icons.Outlined.Delete, "Delete " + entry.name, onDelete, tint = palette.danger)

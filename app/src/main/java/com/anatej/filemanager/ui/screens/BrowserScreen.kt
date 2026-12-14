@@ -2,24 +2,24 @@
 
 package com.anatej.filemanager.ui.screens
 
-import android.widget.Toast
-
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -46,6 +48,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -91,18 +94,28 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,6 +126,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -127,13 +141,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,9 +166,19 @@ import com.anatej.filemanager.core.formatBytes
 import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.AnatejConfirmDialog
 import com.anatej.filemanager.ui.AnatejInputDialog
+import com.anatej.filemanager.ui.ClayActionRow
 import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayDialog
+import com.anatej.filemanager.ui.ClayDialogSurface
+import com.anatej.filemanager.ui.ClayDropdownItem
+import com.anatej.filemanager.ui.ClayDropdownMenu
 import com.anatej.filemanager.ui.ClayFab
+import com.anatej.filemanager.ui.ClayPrimaryButton
+import com.anatej.filemanager.ui.ClayScreenHeader
+import com.anatej.filemanager.ui.ClayTextButton
+import com.anatej.filemanager.ui.ClayTonalButton
+import com.anatej.filemanager.ui.clayIndication
 import com.anatej.filemanager.ui.ClayProgressBar
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -166,6 +191,7 @@ import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.formatShortDate
 import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.Ink
+import com.anatej.filemanager.ui.theme.LocalClayMotion
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.OutlineSoft
@@ -295,140 +321,158 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
 
     val activeSecondary = vm.activePaneSecondary
     val activePane = if (activeSecondary) vm.secondary else vm.primary
-    val topBarTitle = "Window " + (if (activeSecondary) 2 else 1)
-    val topBarSubtitle = "Swipe left or right to switch windows"
+    val topBarTitle = "Files"
+    val topBarSubtitle = activePane.location?.let(vm::locationTitle) ?: "No folder"
 
     val selectionSecondary = activeSecondary
     val selectionPane = activePane
+    val reducedMotion = LocalClayReducedMotion.current
+    val selectionActive = selectionPane.selection.isNotEmpty()
+    val lastSelectionCount = remember { mutableStateOf(1) }
+    if (selectionActive) lastSelectionCount.value = selectionPane.selection.size
+
+    val configuration = LocalConfiguration.current
+    val columns = when {
+        configuration.screenWidthDp >= 1000 -> 5
+        configuration.screenWidthDp >= 840 -> 4
+        configuration.screenWidthDp >= 600 -> 3
+        else -> 2
+    }
+    val pagerState = rememberPagerState(
+        initialPage = if (vm.activePaneSecondary) 1 else 0,
+        pageCount = { 2 },
+    )
+    LaunchedEffect(pagerState.currentPage) {
+        vm.setActiveWindow(pagerState.currentPage == 1)
+    }
+    LaunchedEffect(activeSecondary) {
+        val target = if (activeSecondary) 1 else 0
+        if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        if (selectionPane.selection.isNotEmpty()) {
-            SelectionTopBar(
-                count = selectionPane.selection.size,
-                onClose = { vm.clearSelection(selectionSecondary) },
-                onSelectAll = { vm.selectAll(selectionSecondary) },
-                onCopy = { vm.copySelection(selectionSecondary) },
-                onCut = { vm.cutSelection(selectionSecondary) },
-                onDelete = {
-                    deleteTarget = DeleteTarget(selectionPane.selectedEntries, false, selectionSecondary)
-                },
-                onMore = { selectionMenu = true },
-            ) {
-                SelectionActionsMenu(
-                    expanded = selectionMenu,
-                    onDismiss = { selectionMenu = false },
-                    onCompress = {
-                        vm.compress(selectionPane.selectedEntries, selectionSecondary)
-                        selectionMenu = false
-                    },
-                    onBatchRename = {
-                        showBatchRename = true
-                        selectionMenu = false
-                    },
-                    onInspect = {
-                        selectionPane.selectedEntries.firstOrNull()?.let(vm::inspect)
-                        selectionMenu = false
-                    },
-                    onShare = {
-                        vm.share(selectionPane.selectedEntries)
-                        selectionMenu = false
-                    },
-                )
-            }
-        } else {
-            BrowserTopBar(
-                title = topBarTitle,
-                subtitle = topBarSubtitle,
-                onMenu = onOpenDrawer,
-                onMore = { showOverflow = true },
-            ) {
-                BrowserOverflowMenu(
-                    expanded = showOverflow,
-                    onDismiss = { showOverflow = false },
-                    onNewFolder = {
-                        newFolderSecondary = vm.dualPane && vm.activePaneSecondary
-                        showNewFolder = true
-                        showOverflow = false
-                    },
-                    onNewFile = {
-                        newFileSecondary = vm.dualPane && vm.activePaneSecondary
-                        showNewFile = true
-                        showOverflow = false
-                    },
-                    onNewTab = { vm.addTab(); showOverflow = false },
-                    onRefresh = { vm.refreshPane(); showOverflow = false },
-                    onSort = { showOverflow = false; showSort = true },
-                    onFilter = { showOverflow = false; filterMenu = true },
-                    onSelectAll = {
-                        vm.selectAll(secondaryPane = vm.dualPane && vm.activePaneSecondary)
-                        showOverflow = false
-                    },
-                    onBookmark = { vm.addCurrentBookmark(vm.activePaneSecondary); showOverflow = false },
-                    onAnalyze = { vm.pane(vm.activePaneSecondary).location?.let(vm::analyze); showOverflow = false },
-                    onOrganize = { vm.openOrganizer(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
-                    onCleanup = { vm.openCleanup(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
-                    onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
-                    onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
-                    onSettings = { vm.onSettings(); showOverflow = false },
-                    hidden = vm.showHidden,
-                    grid = vm.gridMode,
-                )
-                FilterMenu(
-                    expanded = filterMenu,
-                    selectedKind = filterKind,
-                    onDismiss = { filterMenu = false },
-                    onSelect = { kind ->
-                        filterKindName = kind?.name
-                        filterMenu = false
-                    },
-                )
-                SortMenu(
-                    expanded = showSort,
-                    onDismiss = { showSort = false },
-                    sort = vm.sortSpec,
-                    onSort = vm::setSort,
-                )
+        Box(Modifier.fillMaxWidth().height(64.dp)) {
+            Crossfade(
+                targetState = selectionActive,
+                animationSpec = if (reducedMotion) snap() else tween(180),
+                label = "browserTopBarCrossfade",
+            ) { selecting ->
+                if (selecting) {
+                    SelectionBar(
+                        count = if (selectionActive) selectionPane.selection.size else lastSelectionCount.value,
+                        onClose = { vm.clearSelection(selectionSecondary) },
+                        onCopy = { vm.copySelection(selectionSecondary) },
+                        onCut = { vm.cutSelection(selectionSecondary) },
+                        onDelete = {
+                            deleteTarget = DeleteTarget(selectionPane.selectedEntries, false, selectionSecondary)
+                        },
+                        onMore = { selectionMenu = true },
+                    ) {
+                        SelectionActionsMenu(
+                            expanded = selectionMenu,
+                            onDismiss = { selectionMenu = false },
+                            onCompress = {
+                                vm.compress(selectionPane.selectedEntries, selectionSecondary)
+                                selectionMenu = false
+                            },
+                            onBatchRename = {
+                                showBatchRename = true
+                                selectionMenu = false
+                            },
+                            onInspect = {
+                                selectionPane.selectedEntries.firstOrNull()?.let(vm::inspect)
+                                selectionMenu = false
+                            },
+                            onShare = {
+                                vm.share(selectionPane.selectedEntries)
+                                selectionMenu = false
+                            },
+                        )
+                    }
+                } else {
+                    BrowserTopBar(
+                        title = topBarTitle,
+                        subtitle = topBarSubtitle,
+                        activePage = if (activeSecondary) 1 else 0,
+                        onMenu = onOpenDrawer,
+                        onMore = { showOverflow = true },
+                    ) {
+                        BrowserOverflowMenu(
+                            expanded = showOverflow,
+                            onDismiss = { showOverflow = false },
+                            onNewTab = { vm.addTab(); showOverflow = false },
+                            onRefresh = { vm.refreshPane(); showOverflow = false },
+                            onSort = { showOverflow = false; showSort = true },
+                            onFilter = { showOverflow = false; filterMenu = true },
+                            onSelectAll = {
+                                vm.selectAll(secondaryPane = vm.dualPane && vm.activePaneSecondary)
+                                showOverflow = false
+                            },
+                            onBookmark = { vm.addCurrentBookmark(vm.activePaneSecondary); showOverflow = false },
+                            onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
+                            onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
+                            hidden = vm.showHidden,
+                            grid = vm.gridMode,
+                        )
+                        FilterMenu(
+                            expanded = filterMenu,
+                            selectedKind = filterKind,
+                            onDismiss = { filterMenu = false },
+                            onSelect = { kind ->
+                                filterKindName = kind?.name
+                                filterMenu = false
+                            },
+                        )
+                        SortMenu(
+                            expanded = showSort,
+                            onDismiss = { showSort = false },
+                            sort = vm.sortSpec,
+                            onSort = vm::setSort,
+                        )
+                    }
+                }
             }
         }
 
-        if (vm.tabs.size > 1) {
-            TabStrip(
-                tabs = vm.tabs,
-                active = vm.activeTab,
-                onSelect = vm::selectTab,
-                onClose = vm::closeTab,
-                onAdd = vm::addTab,
-                labelFor = vm::locationTitle,
-            )
+        Box(Modifier.fillMaxWidth().height(52.dp)) {
+            Crossfade(
+                targetState = vm.tabs.size > 1,
+                animationSpec = if (reducedMotion) snap() else tween(180),
+                label = "tabStripCrossfade",
+            ) { showTabs ->
+                if (showTabs) {
+                    TabStrip(
+                        tabs = vm.tabs,
+                        active = vm.activeTab,
+                        onSelect = vm::selectTab,
+                        onClose = vm::closeTab,
+                        labelFor = vm::locationTitle,
+                    )
+                }
+            }
         }
-        if (vm.clipboard != null) {
-            ClipboardBar(
-                count = vm.clipboard!!.entries.size,
-                move = vm.clipboard!!.move,
-                onClear = vm::clearClipboard,
-            )
+        val clipboard = vm.clipboard
+        val lastClipboard = remember { mutableStateOf(clipboard) }
+        if (clipboard != null) lastClipboard.value = clipboard
+        Box(Modifier.fillMaxWidth().height(64.dp)) {
+            Crossfade(
+                targetState = clipboard != null,
+                animationSpec = if (reducedMotion) snap() else tween(180),
+                label = "clipboardBarCrossfade",
+            ) { showClipboard ->
+                if (showClipboard) {
+                    lastClipboard.value?.let { clip ->
+                        ClipboardBar(
+                            count = clip.entries.size,
+                            move = clip.move,
+                            onClear = vm::clearClipboard,
+                        )
+                    }
+                }
+            }
         }
 
-        val configuration = LocalConfiguration.current
-        val columns = when {
-            configuration.screenWidthDp >= 1000 -> 5
-            configuration.screenWidthDp >= 840 -> 4
-            configuration.screenWidthDp >= 600 -> 3
-            else -> 2
-        }
-        val pagerState = rememberPagerState(
-            initialPage = if (vm.activePaneSecondary) 1 else 0,
-            pageCount = { 2 },
-        )
-        LaunchedEffect(pagerState.currentPage) {
-            vm.setActiveWindow(pagerState.currentPage == 1)
-        }
-        LaunchedEffect(activeSecondary) {
-            val target = if (activeSecondary) 1 else 0
-            if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
-        }
-
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -442,8 +486,6 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                     showHeader = true,
                     filterKind = filterKind,
                     gridColumns = columns,
-                    onNewFolder = { newFolderSecondary = pageSecondary; showNewFolder = true },
-                    onNewFile = { newFileSecondary = pageSecondary; showNewFile = true },
                     onDragActive = { dragDropActive = it; if (!it) cancelDragDrop = false },
                     cancelDragRequested = { cancelDragDrop },
                     modifier = Modifier.fillMaxSize(),
@@ -466,16 +508,8 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     if (showSheet) {
         ClayBottomSheet(onDismissRequest = { showSheet = false }) {
             NewSheet(
-                hasClipboard = vm.clipboard != null,
                 onNewFolder = { showSheet = false; newFolderSecondary = sheetSecondary; showNewFolder = true },
                 onNewFile = { showSheet = false; newFileSecondary = sheetSecondary; showNewFile = true },
-                onPaste = { showSheet = false; requestPaste(sheetSecondary) },
-                onBookmark = { showSheet = false; vm.addCurrentBookmark(sheetSecondary) },
-                onAnalyze = {
-                    showSheet = false
-                    vm.pane(sheetSecondary).location?.let(vm::analyze)
-                },
-                onSelectAll = { showSheet = false; vm.selectAll(sheetSecondary) },
             )
         }
     }
@@ -529,19 +563,19 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         val entries = target.entries
         val forever = target.forever
         val message = if (forever) {
-            "Permanently delete ${entries.size} item(s)? This cannot be undone."
+            "Permanently delete ${itemCount(entries.size)}? This cannot be undone."
         } else if (vm.recycleBin()) {
-            "Move ${entries.size} item(s) to the recycle bin?"
+            "Move ${itemCount(entries.size)} to the recycle bin?"
         } else {
-            "Delete ${entries.size} item(s)? The recycle bin is off."
+            "Delete ${itemCount(entries.size)}? The recycle bin is off."
         }
         AnatejConfirmDialog(
             title = if (forever) "Delete permanently" else "Delete",
             message = message,
-            confirmLabel = if (forever) "Delete forever" else "Delete",
+            confirmLabel = if (forever) "Delete permanently" else "Delete",
             destructive = true,
             onConfirm = {
-                vm.delete(entries, perpetuallySafe(forever), secondaryPane = target.secondaryPane)
+                vm.delete(entries, forever, secondaryPane = target.secondaryPane)
                 deleteTarget = null
             },
             onDismiss = { deleteTarget = null },
@@ -578,184 +612,309 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         )
     }
     renameConflict?.let { conflict ->
-        AlertDialog(
-            onDismissRequest = { renameConflict = null; renameTarget = null },
-            containerColor = SurfaceRaised,
-            title = { Text("Name already exists", color = TextPrimary) },
-            text = {
-                Text(
-                    "An item named \"" + conflict.newName + "\" already exists. Choose how to rename " + conflict.target.entry.name + ".",
-                    color = TextSecondary,
+        val dismissConflict = { renameConflict = null; renameTarget = null }
+        ClayDialogSurface(
+            onDismissRequest = dismissConflict,
+            title = "Name already exists",
+            message = "An item named \"" + conflict.newName + "\" already exists. Choose how to rename " + conflict.target.entry.name + ".",
+            actions = {
+                ClayActionRow(
+                    dismissAction = {
+                        ClayTextButton(text = "Skip", onClick = dismissConflict)
+                    },
+                    confirmAction = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ClayTextButton(
+                                text = "Replace",
+                                destructive = true,
+                                onClick = {
+                                    vm.rename(conflict.target.entry, conflict.newName, conflict.target.secondaryPane, ConflictPolicy.REPLACE)
+                                    dismissConflict()
+                                },
+                            )
+                            ClayPrimaryButton(
+                                text = "Keep both",
+                                onClick = {
+                                    vm.rename(conflict.target.entry, conflict.newName, conflict.target.secondaryPane, ConflictPolicy.KEEP_BOTH)
+                                    dismissConflict()
+                                },
+                            )
+                        }
+                    },
                 )
-            },
-            confirmButton = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        vm.rename(conflict.target.entry, conflict.newName, conflict.target.secondaryPane, ConflictPolicy.KEEP_BOTH)
-                        renameConflict = null; renameTarget = null
-                    }) { Text("Keep both", color = Gold) }
-                    TextButton(onClick = {
-                        vm.rename(conflict.target.entry, conflict.newName, conflict.target.secondaryPane, ConflictPolicy.REPLACE)
-                        renameConflict = null; renameTarget = null
-                    }) { Text("Replace", color = Rose) }
-                    TextButton(onClick = { renameConflict = null; renameTarget = null }) { Text("Skip", color = TextMuted) }
-                }
             },
         )
     }
     conflictRequest?.let { request ->
-        AlertDialog(
-            onDismissRequest = { conflictRequest = null },
-            containerColor = SurfaceRaised,
-            title = { Text("Resolve name conflicts", color = TextPrimary) },
-            text = {
-                Column {
-                    Text(request.names.size.toString() + " item(s) already exist in this folder.", color = TextSecondary)
-                    if (request.canMerge) Text("Merge combines folders and keeps conflicting files as separate copies.", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(8.dp))
-                    request.names.take(4).forEach { Text(it, color = TextPrimary, style = MaterialTheme.typography.bodySmall) }
-                    if (request.names.size > 4) Text("and " + (request.names.size - 4) + " more…", color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                }
+        val dismissConflictRequest = { conflictRequest = null }
+        ClayDialogSurface(
+            onDismissRequest = dismissConflictRequest,
+            title = "Resolve name conflicts",
+            actions = {
+                ClayActionRow(
+                    dismissAction = {
+                        ClayTextButton(
+                            text = "Skip",
+                            onClick = {
+                                vm.paste(request.secondaryPane, ConflictPolicy.SKIP)
+                                dismissConflictRequest()
+                            },
+                        )
+                    },
+                    confirmAction = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (request.canMerge) {
+                                ClayTextButton(
+                                    text = "Merge",
+                                    onClick = {
+                                        vm.paste(request.secondaryPane, ConflictPolicy.MERGE)
+                                        dismissConflictRequest()
+                                    },
+                                )
+                            }
+                            ClayTextButton(
+                                text = "Replace",
+                                destructive = true,
+                                onClick = {
+                                    vm.paste(request.secondaryPane, ConflictPolicy.REPLACE)
+                                    dismissConflictRequest()
+                                },
+                            )
+                            ClayPrimaryButton(
+                                text = "Keep both",
+                                onClick = {
+                                    vm.paste(request.secondaryPane, ConflictPolicy.KEEP_BOTH)
+                                    dismissConflictRequest()
+                                },
+                            )
+                        }
+                    },
+                )
             },
-            confirmButton = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (request.canMerge) {
-                        TextButton(onClick = { vm.paste(request.secondaryPane, ConflictPolicy.MERGE); conflictRequest = null }) { Text("Merge", color = Gold) }
-                    }
-                    TextButton(onClick = { vm.paste(request.secondaryPane, ConflictPolicy.KEEP_BOTH); conflictRequest = null }) { Text("Keep both", color = Gold) }
-                    TextButton(onClick = { vm.paste(request.secondaryPane, ConflictPolicy.REPLACE); conflictRequest = null }) { Text("Replace", color = Rose) }
-                    TextButton(onClick = { vm.paste(request.secondaryPane, ConflictPolicy.SKIP); conflictRequest = null }) { Text("Skip", color = TextMuted) }
+        ) {
+            val conflictCount = request.names.size
+            Text(
+                itemCount(conflictCount) + if (conflictCount == 1) " already exists in this folder." else " already exist in this folder.",
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (request.canMerge) {
+                Text(
+                    "Merge combines folders and keeps conflicting files as separate copies.",
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                request.names.take(4).forEach {
+                    Text(it, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
                 }
-            },
-        )
+                if (request.names.size > 4) {
+                    Text(
+                        "and " + (request.names.size - 4) + " more…",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
     }
     vm.checksumInfo?.let { info ->
-        androidx.compose.material3.AlertDialog(
+        ClayDialog(
             onDismissRequest = vm::dismissChecksum,
-            containerColor = SurfaceRaised,
-            shape = MaterialTheme.shapes.large,
-            title = { Text("SHA-256", color = TextPrimary) },
-            text = {
-                Column {
-                    Text(info.entry.name, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            info.hash,
-                            color = Gold,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = vm::dismissChecksum) {
-                    Text("Close", color = Gold)
+            title = "SHA-256",
+            confirmLabel = "Close",
+            content = {
+                Text(info.entry.name, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        info.hash,
+                        color = Gold,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
                 }
             },
         )
     }
 }
-
-private fun perpetuallySafe(requested: Boolean): Boolean = requested
 
 @Composable
 private fun BrowserTopBar(
     title: String,
     subtitle: String,
+    activePage: Int,
     onMenu: () -> Unit,
     onMore: () -> Unit,
     menuContent: @Composable () -> Unit,
 ) {
+    ClayScreenHeader(
+        modifier = Modifier.height(64.dp),
+        title = title,
+        subtitle = subtitle.takeIf { it.isNotBlank() },
+        subtitleMaxLines = 1,
+        navigationIcon = {
+            ClayIconButton(
+                icon = Icons.Outlined.Menu,
+                contentDescription = "Open menu",
+                onClick = onMenu,
+            )
+        },
+        actions = {
+            WindowIndicator(activePage = activePage)
+            Box {
+                ClayIconButton(
+                    icon = Icons.Outlined.MoreVert,
+                    contentDescription = "More options",
+                    onClick = onMore,
+                )
+                menuContent()
+            }
+        },
+    )
+}
+
+@Composable
+private fun WindowIndicator(activePage: Int) {
+    val palette = LocalClayPalette.current
+    val motion = LocalClayMotion.current
+    val reduced = LocalClayReducedMotion.current
+    val shape = RoundedCornerShape(50)
+    val widthSpec = if (reduced) {
+        snap<Dp>()
+    } else {
+        androidx.compose.animation.core.spring(
+            dampingRatio = motion.settleSpring.dampingRatio,
+            stiffness = motion.settleSpring.stiffness,
+        )
+    }
+    val firstWidth by animateDpAsState(
+        targetValue = if (activePage == 0) 20.dp else 8.dp,
+        animationSpec = widthSpec,
+        label = "windowIndicatorFirstWidth",
+    )
+    val secondWidth by animateDpAsState(
+        targetValue = if (activePage == 1) 20.dp else 8.dp,
+        animationSpec = widthSpec,
+        label = "windowIndicatorSecondWidth",
+    )
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.surfaceSoft)
+            .border(1.dp, palette.outline.copy(alpha = 0.8f), shape)
+            .padding(horizontal = 5.dp, vertical = 6.dp)
+            .semantics { contentDescription = "Window " + (activePage + 1) + " of 2" },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onMenu) {
-            Icon(Icons.Outlined.Menu, contentDescription = "Menu", tint = TextSecondary)
-        }
-        Column(Modifier.weight(1f)) {
-            if (title.isNotBlank()) {
-                Text(
-                    title,
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (subtitle.isNotBlank()) {
-                Text(
-                    subtitle,
-                    color = TextMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Box {
-            IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
-            }
-            menuContent()
-        }
+        WindowIndicatorDot(active = activePage == 0, width = firstWidth, shape = shape, reduced = reduced)
+        WindowIndicatorDot(active = activePage == 1, width = secondWidth, shape = shape, reduced = reduced)
     }
 }
 
 @Composable
-private fun SelectionTopBar(
+private fun WindowIndicatorDot(
+    active: Boolean,
+    width: Dp,
+    shape: androidx.compose.ui.graphics.Shape,
+    reduced: Boolean,
+) {
+    val palette = LocalClayPalette.current
+    val color by animateColorAsState(
+        targetValue = if (active) palette.accent else palette.outline,
+        animationSpec = if (reduced) snap() else tween(200),
+        label = "windowIndicatorDotColor",
+    )
+    Box(
+        Modifier
+            .size(width = width, height = 8.dp)
+            .clip(shape)
+            .background(color),
+    )
+}
+
+@Composable
+private fun ClayBanner(
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val palette = LocalClayPalette.current
+    ClayCard(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        containerColor = palette.surfaceRaised,
+        selected = emphasized,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SelectionBar(
     count: Int,
     onClose: () -> Unit,
-    onSelectAll: () -> Unit,
     onCopy: () -> Unit,
     onCut: () -> Unit,
     onDelete: () -> Unit,
     onMore: () -> Unit,
     menuContent: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .background(SurfaceRaised)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ClayBanner(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        emphasized = true,
     ) {
-        IconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear selection", tint = TextPrimary)
-        }
+        ClayIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = "Clear selection",
+            onClick = onClose,
+            tint = TextPrimary,
+        )
         Text(
             "$count selected",
             color = TextPrimary,
             style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (LocalConfiguration.current.screenWidthDp >= 600) {
-            TextButton(onClick = onSelectAll) {
-                Icon(Icons.Outlined.SelectAll, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Select all", color = Gold, style = MaterialTheme.typography.labelLarge)
-            }
-        } else {
-            IconButton(onClick = onSelectAll) {
-                Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold)
-            }
-        }
-        IconButton(onClick = onCopy) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary)
-        }
-        IconButton(onClick = onCut) {
-            Icon(Icons.Outlined.ContentCut, contentDescription = "Cut", tint = TextSecondary)
-        }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Rose)
-        }
+        ClayIconButton(
+            icon = Icons.Outlined.ContentCopy,
+            contentDescription = "Copy selection",
+            onClick = onCopy,
+            tint = TextSecondary,
+        )
+        ClayIconButton(
+            icon = Icons.Outlined.ContentCut,
+            contentDescription = "Cut selection",
+            onClick = onCut,
+            tint = TextSecondary,
+        )
+        ClayIconButton(
+            icon = Icons.Outlined.Delete,
+            contentDescription = "Delete selection",
+            onClick = onDelete,
+            tint = Rose,
+        )
         Box {
-            IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
-            }
+            ClayIconButton(
+                icon = Icons.Outlined.MoreVert,
+                contentDescription = "More selection actions",
+                onClick = onMore,
+                tint = TextSecondary,
+            )
             menuContent()
         }
     }
@@ -770,29 +929,27 @@ private fun SelectionActionsMenu(
     onInspect: () -> Unit,
     onShare: () -> Unit,
 ) {
-    DropdownMenu(
+    ClayDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.medium,
     ) {
-        DropdownMenuItem(
-            text = { Text("Compress to ZIP", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Compress to ZIP",
             leadingIcon = { Icon(Icons.Outlined.Archive, null, tint = Gold) },
             onClick = onCompress,
         )
-        DropdownMenuItem(
-            text = { Text("Batch rename", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Batch rename",
             leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null, tint = Gold) },
             onClick = onBatchRename,
         )
-        DropdownMenuItem(
-            text = { Text("Share", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Share",
             leadingIcon = { Icon(Icons.Outlined.Share, null, tint = Gold) },
             onClick = onShare,
         )
-        DropdownMenuItem(
-            text = { Text("Properties", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Properties",
             leadingIcon = { Icon(Icons.Outlined.Info, null, tint = Gold) },
             onClick = onInspect,
         )
@@ -803,55 +960,40 @@ private fun SelectionActionsMenu(
 private fun BrowserOverflowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    onNewFolder: () -> Unit,
-    onNewFile: () -> Unit,
     onNewTab: () -> Unit,
     onRefresh: () -> Unit,
     onSort: () -> Unit,
     onFilter: () -> Unit,
     onSelectAll: () -> Unit,
     onBookmark: () -> Unit,
-    onAnalyze: () -> Unit,
-    onOrganize: () -> Unit,
-    onCleanup: () -> Unit,
     onHidden: () -> Unit,
     onGrid: () -> Unit,
-    onSettings: () -> Unit,
     hidden: Boolean,
     grid: Boolean,
 ) {
-    DropdownMenu(
+    ClayDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.medium,
     ) {
-        MenuItem(Icons.Outlined.CreateNewFolder, "New folder", onClick = onNewFolder)
-        MenuItem(Icons.AutoMirrored.Outlined.NoteAdd, "New file", onClick = onNewFile)
         MenuItem(Icons.Outlined.Add, "New tab", onNewTab)
         MenuItem(Icons.Outlined.Refresh, "Refresh", onRefresh)
         MenuItem(Icons.AutoMirrored.Outlined.Sort, "Sort files…", onSort)
         MenuItem(Icons.Outlined.FilterList, "Filter by type", onFilter)
         MenuItem(Icons.Outlined.SelectAll, "Select all", onClick = onSelectAll)
         MenuItem(Icons.Outlined.BookmarkAdd, "Bookmark this folder", onClick = onBookmark)
-        MenuItem(Icons.Outlined.BarChart, "Analyze this folder", onClick = onAnalyze)
-        MenuItem(Icons.AutoMirrored.Outlined.Rule, "Organize this folder", onClick = onOrganize)
-        MenuItem(Icons.Outlined.CleaningServices, "Clean up this folder", onClick = onCleanup)
         ThinMenuDivider()
         MenuItem(
             if (hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-            if (hidden) "Hidden files shown" else "Show hidden files",
+            "Show hidden files",
             onHidden,
             trailing = if (hidden) Icons.Outlined.Check else null,
         )
         MenuItem(
             Icons.Outlined.GridView,
-            if (grid) "Grid view on" else "Grid view",
+            "Grid view",
             onGrid,
             trailing = if (grid) Icons.Outlined.Check else null,
         )
-        ThinMenuDivider()
-        MenuItem(Icons.Outlined.Settings, "Settings", onSettings)
     }
 }
 
@@ -862,28 +1004,22 @@ private fun FilterMenu(
     onDismiss: () -> Unit,
     onSelect: (EntryKind?) -> Unit,
 ) {
-    DropdownMenu(
+    ClayDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.medium,
     ) {
-        Text(
-            "FILTER BY TYPE",
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
+        SectionLabel(
+            "Filter by type",
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
         )
-        DropdownMenuItem(
-            text = { Text("All types", color = TextPrimary) },
-            leadingIcon = { Icon(Icons.Outlined.FilterList, null, tint = if (selectedKind == null) Gold else TextMuted) },
+        ClayDropdownItem(
+            text = "All types",
             trailingIcon = { if (selectedKind == null) Icon(Icons.Outlined.Check, null, tint = Gold) },
             onClick = { onSelect(null) },
         )
         EntryKind.entries.filter { it != EntryKind.OTHER }.forEach { kind ->
-            DropdownMenuItem(
-                text = { Text(kind.name.lowercase().replaceFirstChar { it.uppercase() }, color = TextPrimary) },
-                leadingIcon = { Icon(Icons.Outlined.FilterList, null, tint = if (selectedKind == kind) Gold else TextMuted) },
+            ClayDropdownItem(
+                text = kind.name.lowercase().replaceFirstChar { it.uppercase() },
                 trailingIcon = { if (selectedKind == kind) Icon(Icons.Outlined.Check, null, tint = Gold) },
                 onClick = { onSelect(kind) },
             )
@@ -898,21 +1034,17 @@ private fun SortMenu(
     sort: SortSpec,
     onSort: (SortSpec) -> Unit,
 ) {
-    DropdownMenu(
+    ClayDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = SurfaceRaised,
-        shape = MaterialTheme.shapes.medium,
     ) {
-        Text(
-            "SORT BY",
-            color = TextMuted,
-            style = MaterialTheme.typography.labelSmall,
+        SectionLabel(
+            "Sort by",
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
         )
         SortMode.entries.forEach { mode ->
-            DropdownMenuItem(
-                text = { Text(mode.label, color = TextPrimary) },
+            ClayDropdownItem(
+                text = mode.label,
                 onClick = { onSort(sort.copy(mode = mode)); onDismiss() },
                 trailingIcon = {
                     if (sort.mode == mode) Icon(Icons.Outlined.Check, null, tint = Gold)
@@ -920,19 +1052,15 @@ private fun SortMenu(
             )
         }
         ThinMenuDivider()
-        DropdownMenuItem(
-            text = { Text("Ascending", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Ascending",
             onClick = { onSort(sort.copy(ascending = !sort.ascending)) },
             trailingIcon = { if (sort.ascending) Icon(Icons.Outlined.Check, null, tint = Gold) },
         )
-        DropdownMenuItem(
-            text = { Text("Folders first", color = TextPrimary) },
+        ClayDropdownItem(
+            text = "Folders first",
             onClick = { onSort(sort.copy(foldersFirst = !sort.foldersFirst)) },
             trailingIcon = { if (sort.foldersFirst) Icon(Icons.Outlined.Check, null, tint = Gold) },
-        )
-        DropdownMenuItem(
-            text = { Text("Close", color = Gold) },
-            onClick = onDismiss,
         )
     }
 }
@@ -944,8 +1072,8 @@ private fun MenuItem(
     onClick: () -> Unit,
     trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ) {
-    DropdownMenuItem(
-        text = { Text(label, color = TextPrimary) },
+    ClayDropdownItem(
+        text = label,
         leadingIcon = { Icon(icon, contentDescription = null, tint = Gold) },
         trailingIcon = trailing?.let { { Icon(it, contentDescription = null, tint = Gold) } },
         onClick = onClick,
@@ -969,89 +1097,58 @@ private fun TabStrip(
     active: Int,
     onSelect: (Int) -> Unit,
     onClose: (Int) -> Unit,
-    onAdd: () -> Unit,
     labelFor: (Location) -> String,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp),
+    val palette = LocalClayPalette.current
+    val reduced = LocalClayReducedMotion.current
+    val indication = clayIndication()
+    val interaction = remember { MutableInteractionSource() }
+    val shape = MaterialTheme.shapes.medium
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEachIndexed { index, tab ->
+        itemsIndexed(tabs, key = { _, tab -> tab.id }) { index, tab ->
             val selected = index == active
-            Row(
-                modifier = Modifier
-                    .padding(end = 6.dp, top = 2.dp, bottom = 2.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(if (selected) Gold.copy(alpha = 0.14f) else Surface.copy(alpha = 0.45f))
-                    .border(
-                        1.dp,
-                        if (selected) Gold else OutlineSoft.copy(alpha = 0.5f),
-                        MaterialTheme.shapes.small,
+            Box {
+                Row(
+                    modifier = Modifier
+                        .width(184.dp)
+                        .padding(end = 8.dp)
+                        .clip(shape)
+                        .background(if (selected) palette.surfaceRaised else palette.surface.copy(alpha = 0.7f))
+                        .border(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) palette.accent.copy(alpha = 0.75f) else palette.outline.copy(alpha = 0.6f),
+                            shape,
+                        )
+                        .combinedClickable(
+                            interactionSource = interaction,
+                            indication = indication,
+                            onClick = { onSelect(index) },
+                            onLongClick = { onClose(index) },
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        labelFor(tab.location),
+                        color = if (selected) palette.accentDeep else TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    .combinedClickable(
-                        onClick = { onSelect(index) },
-                        onLongClick = { onClose(index) },
+                    ClayIconButton(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "Close tab",
+                        onClick = { onClose(index) },
+                        tint = TextMuted,
                     )
-                    .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    labelFor(tab.location),
-                    color = if (selected) Gold else TextSecondary,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier.widthIn(min = 70.dp, max = 160.dp),
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = { onClose(index) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close tab", tint = TextMuted, modifier = Modifier.size(13.dp))
                 }
             }
-        }
-        IconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Add, contentDescription = "New tab", tint = Gold, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun BreadcrumbBar(
-    crumbs: List<Pair<String, String>>,
-    onOpen: (String) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        crumbs.forEachIndexed { index, (token, label) ->
-            if (index > 0) {
-                Text("/", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 2.dp))
-            }
-            Text(
-                label,
-                color = if (index == crumbs.lastIndex) Gold else TextSecondary,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .combinedClickable(
-                        onClick = { onOpen(token) },
-                        onLongClick = {},
-                    )
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = TextMuted, modifier = Modifier.size(14.dp))
         }
     }
 }
@@ -1062,85 +1159,36 @@ private fun ClipboardBar(
     move: Boolean,
     onClear: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(Gold.copy(alpha = 0.10f))
-            .border(1.dp, Gold.copy(alpha = 0.35f), MaterialTheme.shapes.small)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (move) Icons.Outlined.ContentCut else Icons.Outlined.ContentCopy,
-            contentDescription = null,
-            tint = Gold,
-            modifier = Modifier.size(15.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+    val palette = LocalClayPalette.current
+    ClayBanner(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(palette.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (move) Icons.Outlined.ContentCut else Icons.Outlined.ContentCopy,
+                contentDescription = null,
+                tint = palette.accentDeep,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
         Text(
-            "$count item(s) ready to ${if (move) "move" else "copy"}",
+            "${itemCount(count)} ready to ${if (move) "move" else "copy"}",
             color = TextSecondary,
             style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear clipboard", tint = TextMuted, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun InlineSelectionBar(
-    vm: FileManagerViewModel,
-    secondary: Boolean,
-    pane: PaneState,
-) {
-    var confirmDelete by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 3.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(Gold.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "${pane.selection.size}",
-            color = Gold,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { vm.selectAll(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.copySelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.cutSelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.ContentCut, contentDescription = "Cut", tint = TextSecondary, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Rose, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.clearSelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = TextMuted, modifier = Modifier.size(16.dp))
-        }
-    }
-    if (confirmDelete) {
-        AnatejConfirmDialog(
-            title = "Delete",
-            message = if (vm.recycleBin()) {
-                "Move ${pane.selection.size} item(s) to the recycle bin?"
-            } else {
-                "Delete ${pane.selection.size} item(s)? The recycle bin is off."
-            },
-            confirmLabel = "Delete",
-            destructive = true,
-            onConfirm = { vm.delete(pane.selectedEntries, perpetuallySafe(false), secondaryPane = secondary) },
-            onDismiss = { confirmDelete = false },
+        ClayIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = "Clear clipboard",
+            onClick = onClear,
+            tint = TextMuted,
         )
     }
 }
@@ -1350,25 +1398,20 @@ private fun Modifier.holdRipple(active: Boolean): Modifier {
             progress.snapTo(0f)
         }
     }
+    val palette = LocalClayPalette.current
     return drawWithContent {
         drawContent()
         val p = progress.value
         if (p > 0f) {
             val maxRadius = maxOf(size.width, size.height) * 0.72f
             drawCircle(
-                color = HoldGold.copy(alpha = 0.30f * (1f - p)),
+                color = palette.accent.copy(alpha = 0.30f * (1f - p)),
                 radius = maxRadius * p,
                 style = Stroke(width = 3.dp.toPx()),
-            )
-            drawCircle(
-                color = HoldGold.copy(alpha = 0.12f * (1f - p)),
-                radius = maxRadius * p * 0.65f,
             )
         }
     }
 }
-
-private val HoldGold = Color(0xFFD9A441)
 
 @Composable
 private fun PaneView(
@@ -1378,8 +1421,6 @@ private fun PaneView(
     showHeader: Boolean,
     filterKind: EntryKind?,
     gridColumns: Int,
-    onNewFolder: () -> Unit,
-    onNewFile: () -> Unit,
     onDragActive: (Boolean) -> Unit = {},
     cancelDragRequested: () -> Boolean = { false },
     modifier: Modifier = Modifier,
@@ -1387,8 +1428,17 @@ private fun PaneView(
     val pane = vm.pane(secondary)
     val haptics = LocalHapticFeedback.current
     val reducedMotion = LocalClayReducedMotion.current
+    val indication = clayIndication()
+    val crumbInteraction = remember { MutableInteractionSource() }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val crumbs = pane.location?.let(vm::pathTo).orEmpty()
+    val crumbScroll = remember(pane.location) { ScrollState(0) }
+    LaunchedEffect(pane.location) {
+        withFrameNanos { }
+        withFrameNanos { }
+        crumbScroll.scrollTo(crumbScroll.maxValue)
+    }
     val hapticLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     var showPlaces by remember { mutableStateOf(false) }
     var holdTargetKey by remember { mutableStateOf<String?>(null) }
@@ -1397,103 +1447,146 @@ private fun PaneView(
     var dragGhostPosition by remember { mutableStateOf<Offset?>(null) }
     var listOrigin by remember { mutableStateOf(Offset.Zero) }
     var pendingDrop by remember { mutableStateOf<Pair<List<FileEntry>, Location>?>(null) }
-    val context = LocalContext.current
     LaunchedEffect(dragStatus) {
-        dragStatus?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        dragStatus?.let { vm.showMessage(it) }
     }
     val dragActionLabel = if (vm.dragDropMove) "Move" else "Copy"
     val visibleEntries = pane.entries.filter { filterKind == null || it.kind == filterKind }
     val useGrid = vm.gridMode
     Column(modifier) {
         if (showHeader) {
-            Row(
+            ClayCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = MaterialTheme.shapes.medium,
+                containerColor = LocalClayPalette.current.surfaceRaised,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        pane.location?.let(vm::locationTitle) ?: "—",
-                        color = Gold,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        pane.location?.let(vm::locationSubtitle) ?: "",
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { showPlaces = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Storage, contentDescription = "Change storage for this pane", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box {
+                        ClayIconButton(
+                            icon = Icons.Outlined.Storage,
+                            contentDescription = "Change storage for this window",
+                            onClick = { showPlaces = true },
+                            tint = TextSecondary,
+                        )
+                        ClayDropdownMenu(
+                            expanded = showPlaces,
+                            onDismissRequest = { showPlaces = false },
+                        ) {
+                            Text("Storage", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                            vm.volumes.forEach { volume ->
+                                ClayDropdownItem(
+                                    text = volume.name,
+                                    leadingIcon = { Icon(Icons.Outlined.Storage, null, tint = Gold) },
+                                    trailingIcon = {
+                                        Text(
+                                            formatBytes(volume.freeBytes) + " free",
+                                            color = TextMuted,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    },
+                                    onClick = {
+                                        showPlaces = false
+                                        vm.openLocation(volume.location, secondaryPane = secondary)
+                                    },
+                                )
+                            }
+                            if (vm.bookmarks.isNotEmpty()) {
+                                ThinMenuDivider()
+                                Text("Bookmarks", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                                vm.bookmarks.forEach { bookmark ->
+                                    ClayDropdownItem(
+                                        text = bookmark.label,
+                                        leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null, tint = Gold) },
+                                        onClick = {
+                                            showPlaces = false
+                                            Location.fromKey(bookmark.key)?.let { vm.openLocation(it, secondaryPane = secondary) }
+                                        },
+                                    )
+                                }
+                            }
+                            if (vm.cloudFolders.isNotEmpty()) {
+                                ThinMenuDivider()
+                                vm.cloudFolders.forEach { cloud ->
+                                    ClayDropdownItem(
+                                        text = cloud.label,
+                                        leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
+                                        onClick = {
+                                            showPlaces = false
+                                            vm.openLocation(Location.Saf(cloud.treeUri, cloud.label), secondaryPane = secondary)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
-                    DropdownMenu(
-                        expanded = showPlaces,
-                        onDismissRequest = { showPlaces = false },
-                        containerColor = SurfaceRaised,
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(crumbScroll)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Storage", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                        vm.volumes.forEach { volume ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                                        Text(formatBytes(volume.freeBytes) + " free", color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Storage, null, tint = Gold) },
-                                onClick = {
-                                    showPlaces = false
-                                    vm.openLocation(volume.location, secondaryPane = secondary)
-                                },
+                        if (crumbs.isEmpty()) {
+                            Text(
+                                pane.location?.let(vm::locationTitle) ?: "—",
+                                color = Gold,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp),
                             )
-                        }
-                        if (vm.bookmarks.isNotEmpty()) {
-                            ThinMenuDivider()
-                            Text("Bookmarks", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                            vm.bookmarks.forEach { bookmark ->
-                                DropdownMenuItem(
-                                    text = { Text(bookmark.label, color = TextPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null, tint = Gold) },
-                                    onClick = {
-                                        showPlaces = false
-                                        Location.fromKey(bookmark.key)?.let { vm.openLocation(it, secondaryPane = secondary) }
-                                    },
-                                )
-                            }
-                        }
-                        if (vm.cloudFolders.isNotEmpty()) {
-                            ThinMenuDivider()
-                            vm.cloudFolders.forEach { cloud ->
-                                DropdownMenuItem(
-                                    text = { Text(cloud.label, color = TextPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
-                                    onClick = {
-                                        showPlaces = false
-                                        vm.openLocation(Location.Saf(cloud.treeUri, cloud.label), secondaryPane = secondary)
-                                    },
+                        } else {
+                            crumbs.forEachIndexed { index, (token, label) ->
+                                if (index > 0) {
+                                    Text(
+                                        "/",
+                                        color = TextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 1.dp),
+                                    )
+                                }
+                                Text(
+                                    label,
+                                    color = if (index == crumbs.lastIndex) Gold else TextSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .combinedClickable(
+                                            interactionSource = crumbInteraction,
+                                            indication = indication,
+                                            onClick = {
+                                                if (index != crumbs.lastIndex) {
+                                                    Location.fromKey(token)?.let { vm.openLocation(it, secondaryPane = secondary) }
+                                                }
+                                            },
+                                            onLongClick = {},
+                                        )
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 8.dp, vertical = 8.dp),
                                 )
                             }
                         }
                     }
-                }
-                IconButton(onClick = { vm.navigateUp(secondaryPane = secondary) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up", tint = TextMuted, modifier = Modifier.size(18.dp))
+                    ClayIconButton(
+                        icon = Icons.Outlined.ArrowUpward,
+                        contentDescription = "Up",
+                        onClick = { vm.navigateUp(secondaryPane = secondary) },
+                        tint = TextSecondary,
+                    )
                 }
             }
         }
-        if (pane.loading && pane.entries.isNotEmpty()) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = Gold,
-                trackColor = androidx.compose.ui.graphics.Color.Transparent,
-            )
-        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         when {
             pane.loading && pane.entries.isEmpty() -> {
                 com.anatej.filemanager.ui.LoadingLine("Reading folder…")
@@ -1507,15 +1600,7 @@ private fun PaneView(
                         filterKind != null -> "No matching files"
                         else -> "Empty folder"
                     },
-                    message = pane.error ?: if (filterKind != null) "Choose another type or clear the filter." else "Files you add here will appear in this list.",
-                    action = if (pane.error == null && filterKind == null) {
-                        {
-                            Row {
-                                TextButton(onClick = onNewFolder) { Text("New folder", color = Gold) }
-                                TextButton(onClick = onNewFile) { Text("New file", color = Gold) }
-                            }
-                        }
-                    } else null,
+                    message = pane.error ?: if (filterKind != null) "Choose another type or clear the filter." else "Use Add to create a folder or file.",
                 )
             }
 
@@ -1527,9 +1612,9 @@ private fun PaneView(
                     modifier = Modifier.fillMaxSize()
                         .onGloballyPositioned { listOrigin = it.positionInParent() }
                         .gridDragSelect(vm, secondary, visibleEntries, gridState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 132.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 132.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(visibleEntries, key = { it.location.key }) { entry ->
                         Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
@@ -1566,7 +1651,7 @@ private fun PaneView(
                     modifier = Modifier.fillMaxSize()
                         .onGloballyPositioned { listOrigin = it.positionInParent() }
                         .listDragSelect(vm, secondary, visibleEntries, listState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 132.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 132.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(visibleEntries, key = { it.location.key }) { entry ->
@@ -1599,6 +1684,20 @@ private fun PaneView(
                 }
             }
         }
+            if (pane.loading && pane.entries.isNotEmpty()) {
+                ClayProgressBar(
+                    progress = null,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .zIndex(1f),
+                    height = 4.dp,
+                    color = Gold,
+                    trackColor = Color.Transparent,
+                )
+            }
+        }
         dragGhostPosition?.let { position ->
             val first = dragGhostEntries.firstOrNull()
             if (first != null) {
@@ -1621,7 +1720,7 @@ private fun PaneView(
                         Column {
                             Text(first.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             Text(
-                                if (dragGhostEntries.size > 1) dragGhostEntries.size.toString() + " items" else "1 item",
+                                itemCount(dragGhostEntries.size),
                                 color = TextMuted,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -1631,40 +1730,46 @@ private fun PaneView(
             }
         }
         pendingDrop?.let { (entries, target) ->
-            AlertDialog(
-                onDismissRequest = { pendingDrop = null },
-                containerColor = SurfaceRaised,
-                shape = MaterialTheme.shapes.large,
-                title = { Text("Move or copy?", color = TextPrimary) },
-                text = {
-                    Text(
-                        "Send " + entries.size + " item(s) to " + vm.locationTitle(target) + "?",
-                        color = TextSecondary,
+            val dismissDrop = { pendingDrop = null }
+            ClayDialogSurface(
+                onDismissRequest = dismissDrop,
+                title = "Move or copy?",
+                message = "Send " + itemCount(entries.size) + " to " + vm.locationTitle(target) + "?",
+                actions = {
+                    ClayActionRow(
+                        dismissAction = {
+                            ClayTextButton(text = "Cancel", onClick = dismissDrop)
+                        },
+                        confirmAction = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ClayTonalButton(
+                                    text = "Copy",
+                                    onClick = {
+                                        vm.dragDrop(entries, target, secondary, move = false)
+                                        vm.clearSelection(secondary)
+                                        dismissDrop()
+                                    },
+                                )
+                                ClayPrimaryButton(
+                                    text = "Move",
+                                    onClick = {
+                                        vm.dragDrop(entries, target, secondary, move = true)
+                                        vm.clearSelection(secondary)
+                                        dismissDrop()
+                                    },
+                                )
+                            }
+                        },
                     )
-                },
-                confirmButton = {
-                    Row {
-                        TextButton(onClick = {
-                            vm.dragDrop(entries, target, secondary, move = true)
-                            vm.clearSelection(secondary)
-                            pendingDrop = null
-                        }) { Text("Move", color = Gold) }
-                        TextButton(onClick = {
-                            vm.dragDrop(entries, target, secondary, move = false)
-                            vm.clearSelection(secondary)
-                            pendingDrop = null
-                        }) { Text("Copy", color = Gold) }
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDrop = null }) { Text("Cancel", color = TextMuted) }
                 },
             )
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemedFileRow(
     entry: FileEntry,
@@ -1676,56 +1781,42 @@ private fun ThemedFileRow(
     onOpen: () -> Unit,
     onToggle: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
-    val base = Modifier
-        .fillMaxWidth()
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    if (selected) Gold.copy(alpha = 0.20f) else SurfaceRaised,
-                    Surface,
-                ),
-            ),
-        )
-        .border(
-            if (selected) 1.5.dp else 1.dp,
-            if (selected) Gold.copy(alpha = 0.85f) else OutlineSoft.copy(alpha = 0.55f),
-            shape,
-        )
-        .holdRipple(holdActive)
-        .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
-        .combinedClickable(onClick = onOpen, onLongClick = onToggle)
-        .heightIn(min = if (density == RowDensity.COMPACT) 52.dp else 60.dp)
-        .padding(horizontal = 12.dp, vertical = if (density == RowDensity.COMPACT) 5.dp else 9.dp)
-
-    Row(modifier = base, verticalAlignment = Alignment.CenterVertically) {
-        if (selectionMode) {
-            Icon(
-                if (selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                contentDescription = null,
-                tint = if (selected) Gold else TextMuted,
-                modifier = Modifier.padding(end = 8.dp).size(20.dp),
-            )
+    ClayCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (density == RowDensity.COMPACT) 56.dp else 64.dp)
+            .holdRipple(holdActive)
+            .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
+        onClick = onOpen,
+        onLongClick = onToggle,
+        selected = selected,
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(
+            horizontal = 12.dp,
+            vertical = if (density == RowDensity.COMPACT) 6.dp else 8.dp,
+        ),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FileGlyph(entry, 42.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.name,
+                    color = if (selected) Gold else TextPrimary,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(meta(entry), color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            SelectionSlot(selectionMode = selectionMode, selected = selected) {
+                RowMenu(entry, handlers)
+            }
         }
-        FileGlyph(entry, 42.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                entry.name,
-                color = if (selected) Gold else TextPrimary,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(meta(entry), color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        }
-        RowMenu(entry, handlers)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridTile(
     entry: FileEntry,
@@ -1739,36 +1830,29 @@ private fun GridTile(
     ClayCard(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 104.dp)
             .holdRipple(holdActive)
             .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
         onClick = onOpen,
         onLongClick = onToggle,
         selected = selected,
-        elevation = 6.dp,
-        contentPadding = PaddingValues(10.dp),
+        shape = MaterialTheme.shapes.large,
+        contentPadding = PaddingValues(12.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            FileGlyph(entry, 46.dp)
+            FileGlyph(entry, 44.dp)
             Spacer(Modifier.weight(1f))
-            if (selectionMode) {
-                Icon(
-                    if (selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                    contentDescription = null,
-                    tint = if (selected) Gold else TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
-            } else {
+            SelectionSlot(selectionMode = selectionMode, selected = selected) {
                 RowMenu(entry, handlers)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             entry.name,
             color = if (selected) Gold else TextPrimary,
             style = MaterialTheme.typography.titleSmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
         )
         Text(
             meta(entry),
@@ -1779,14 +1863,67 @@ private fun GridTile(
     }
 }
 
+@Composable
+private fun SelectionSlot(
+    selectionMode: Boolean,
+    selected: Boolean,
+    rowMenu: @Composable () -> Unit,
+) {
+    val reduced = LocalClayReducedMotion.current
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = if (reduced) EnterTransition.None else
+                fadeIn(tween(150)) + scaleIn(initialScale = 0.6f, animationSpec = tween(180)),
+            exit = if (reduced) ExitTransition.None else
+                fadeOut(tween(120)) + scaleOut(targetScale = 0.6f, animationSpec = tween(140)),
+        ) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible = !selected,
+                    enter = if (reduced) EnterTransition.None else
+                        fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)),
+                    exit = if (reduced) ExitTransition.None else
+                        fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(120)),
+                ) {
+                    Icon(
+                        Icons.Outlined.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = if (reduced) EnterTransition.None else
+                        fadeIn(tween(150)) + scaleIn(initialScale = 0.5f, animationSpec = tween(180)),
+                    exit = if (reduced) ExitTransition.None else
+                        fadeOut(tween(100)) + scaleOut(targetScale = 0.5f, animationSpec = tween(120)),
+                ) {
+                    Icon(
+                        Icons.Outlined.CheckBox,
+                        contentDescription = null,
+                        tint = Gold,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        if (!selectionMode) rowMenu()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RowMenu(entry: FileEntry, handlers: FileHandlers) {
     var showActions by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { showActions = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.MoreVert, "Actions for " + entry.name, tint = TextMuted)
-        }
+        ClayIconButton(
+            icon = Icons.Outlined.MoreVert,
+            contentDescription = "Actions for " + entry.name,
+            onClick = { showActions = true },
+            tint = TextMuted,
+        )
         if (showActions) {
             ClayBottomSheet(onDismissRequest = { showActions = false }) {
                 Column(
@@ -1803,29 +1940,29 @@ private fun RowMenu(entry: FileEntry, handlers: FileHandlers) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open", "Open this item") { showActions = false; handlers.open(entry) }
+                    SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open") { showActions = false; handlers.open(entry) }
                     if (!entry.isDirectory) {
-                        SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open with…", "Choose another app") { showActions = false; handlers.openWith(entry) }
-                        SheetAction(Icons.Outlined.Share, "Share", "Send a copy to another app") { showActions = false; handlers.share(entry) }
+                        SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open with…") { showActions = false; handlers.openWith(entry) }
+                        SheetAction(Icons.Outlined.Share, "Share") { showActions = false; handlers.share(entry) }
                     }
-                    SheetAction(Icons.Outlined.DriveFileRenameOutline, "Rename", "Change the display name") { showActions = false; handlers.rename(entry) }
-                    SheetAction(Icons.Outlined.ContentCopy, "Copy", "Copy into another folder") { showActions = false; handlers.copy(entry) }
-                    SheetAction(Icons.Outlined.ContentCut, "Cut", "Move into another folder") { showActions = false; handlers.cut(entry) }
+                    SheetAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { showActions = false; handlers.rename(entry) }
+                    SheetAction(Icons.Outlined.ContentCopy, "Copy") { showActions = false; handlers.copy(entry) }
+                    SheetAction(Icons.Outlined.ContentCut, "Cut") { showActions = false; handlers.cut(entry) }
                     if (entry.kind == EntryKind.ARCHIVE) {
-                        SheetAction(Icons.Outlined.Archive, "Extract here", "Extract into a new folder") { showActions = false; handlers.extract(entry) }
+                        SheetAction(Icons.Outlined.Archive, "Extract here") { showActions = false; handlers.extract(entry) }
                     }
                     if (!entry.isDirectory) {
-                        SheetAction(Icons.Outlined.Security, "Checksum (SHA-256)", "Verify the file fingerprint") { showActions = false; handlers.checksum(entry) }
+                        SheetAction(Icons.Outlined.Security, "Checksum (SHA-256)") { showActions = false; handlers.checksum(entry) }
                         if (com.anatej.filemanager.core.FileCrypto.isEncrypted(entry.name)) {
-                            SheetAction(Icons.Outlined.LockOpen, "Decrypt…", "Unlock an Anatej encrypted file") { showActions = false; handlers.decrypt(entry) }
+                            SheetAction(Icons.Outlined.LockOpen, "Decrypt…") { showActions = false; handlers.decrypt(entry) }
                         } else {
-                            SheetAction(Icons.Outlined.Lock, "Encrypt…", "Protect this file with a password") { showActions = false; handlers.encrypt(entry) }
+                            SheetAction(Icons.Outlined.Lock, "Encrypt…") { showActions = false; handlers.encrypt(entry) }
                         }
                     }
-                    SheetAction(Icons.Outlined.Archive, "Compress to ZIP", "Create an archive beside this item") { showActions = false; handlers.compress(entry) }
-                    SheetAction(Icons.Outlined.Info, "Properties", "Size, path, permissions and details") { showActions = false; handlers.properties(entry) }
-                    SheetAction(Icons.Outlined.Description, "Copy path", "Copy the full location") { showActions = false; handlers.copyPath(entry) }
-                    SheetAction(Icons.Outlined.Delete, "Delete", "Move to the recycle bin", destructive = true) { showActions = false; handlers.delete(entry, false) }
+                    SheetAction(Icons.Outlined.Archive, "Compress to ZIP") { showActions = false; handlers.compress(entry) }
+                    SheetAction(Icons.Outlined.Info, "Properties") { showActions = false; handlers.properties(entry) }
+                    SheetAction(Icons.Outlined.Description, "Copy path") { showActions = false; handlers.copyPath(entry) }
+                    SheetAction(Icons.Outlined.Delete, "Delete", destructive = true) { showActions = false; handlers.delete(entry, false) }
                 }
             }
         }
@@ -1834,32 +1971,21 @@ private fun RowMenu(entry: FileEntry, handlers: FileHandlers) {
 
 @Composable
 private fun NewSheet(
-    hasClipboard: Boolean,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
-    onPaste: () -> Unit,
-    onBookmark: () -> Unit,
-    onAnalyze: () -> Unit,
-    onSelectAll: () -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp)
-            .padding(bottom = 30.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel("Create and add")
-        Spacer(Modifier.height(8.dp))
-        SheetAction(Icons.Outlined.CreateNewFolder, "New folder", "Create an empty folder here", onClick = onNewFolder)
-        SheetAction(Icons.AutoMirrored.Outlined.NoteAdd, "New file", "Create an empty text file", onClick = onNewFile)
-        if (hasClipboard) {
-            SheetAction(Icons.Outlined.ContentCopy, "Paste", "Paste copied or cut items into this folder", onClick = onPaste)
-        }
-        SheetAction(Icons.Outlined.BookmarkAdd, "Bookmark this folder", "Pin it to Places on the home screen", onClick = onBookmark)
-        SheetAction(Icons.Outlined.SelectAll, "Select all", "Start a bulk selection", onClick = onSelectAll)
-        SheetAction(Icons.Outlined.BarChart, "Analyze this folder", "See what uses the most space", onClick = onAnalyze)
+        SectionLabel("Add")
+        Spacer(Modifier.height(4.dp))
+        SheetAction(Icons.Outlined.CreateNewFolder, "New folder", onClick = onNewFolder)
+        SheetAction(Icons.AutoMirrored.Outlined.NoteAdd, "New file", onClick = onNewFile)
     }
 }
 
@@ -1867,35 +1993,36 @@ private fun NewSheet(
 private fun SheetAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val indication = clayIndication()
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(onClick = onClick, onLongClick = {})
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .combinedClickable(interactionSource = interaction, indication = indication, onClick = onClick, onLongClick = {})
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Gold.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = if (destructive) Rose else Gold, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, color = TextMuted, style = MaterialTheme.typography.bodySmall)
-        }
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (destructive) Rose else TextSecondary,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            title,
+            color = if (destructive) Rose else TextPrimary,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
+
+private fun itemCount(count: Int): String = "$count " + if (count == 1) "item" else "items"
 
 private fun meta(entry: FileEntry): String =
     if (entry.isDirectory) "Folder · ${formatShortDate(entry.lastModified)}"

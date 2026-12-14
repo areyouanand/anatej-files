@@ -1,7 +1,7 @@
 package com.anatej.filemanager.ui.screens
 
+import android.os.Environment
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,83 +9,80 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.Location
-import com.anatej.filemanager.core.SearchScope
 import com.anatej.filemanager.core.Volume
 import com.anatej.filemanager.core.formatBytes
-import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.ClayCard
+import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.FileGlyph
-import com.anatej.filemanager.ui.fileTintForKind
 import com.anatej.filemanager.ui.LocalHostActions
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.StorageBar
 import com.anatej.filemanager.ui.Wordmark
+import com.anatej.filemanager.ui.fileTintForKind
 import com.anatej.filemanager.ui.formatShortDate
-import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
-import com.anatej.filemanager.ui.theme.Mint
-import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Rose
-import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.SurfaceRaised
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
+import com.anatej.filemanager.ui.theme.LocalClaySpec
+import kotlinx.coroutines.delay
+
+// Matches the floating bottom navigation bar height (~62dp bar + 2 * 8dp outer padding).
+private val HomeFloatingBarHeight = 80.dp
+private val HomeBottomContentGap = 16.dp
 
 @Composable
 fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
@@ -93,81 +90,84 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     val configuration = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
     val reducedMotion = LocalClayReducedMotion.current
-    // Only wide tablets keep eight category tiles. Narrower screens use four
-    // wider tiles so accessibility font scaling cannot break labels mid-word;
-    // very large fonts on phones fall back to two columns.
+    // Six content categories stay balanced: one row on wide tablets, two rows
+    // of three on tablets and phones, and two columns at very large font sizes.
     val columns = when {
-        configuration.screenWidthDp >= 1000 && fontScale <= 1.4f -> 8
-        configuration.screenWidthDp >= 600 -> 4
-        fontScale > 1.15f -> 2
-        else -> 4
+        configuration.screenWidthDp >= 1000 && fontScale <= 1.4f -> 6
+        fontScale > 1.3f -> 2
+        else -> 3
     }
-    val primaryVolume = vm.volumes.firstOrNull()
     val palette = LocalClayPalette.current
     val categories = listOf(
         Category("Images", Icons.Outlined.Image, fileTintForKind(EntryKind.IMAGE)) { vm.openCategory("Images", EntryKind.IMAGE) },
         Category("Videos", Icons.Outlined.Movie, fileTintForKind(EntryKind.VIDEO)) { vm.openCategory("Videos", EntryKind.VIDEO) },
         Category("Audio", Icons.Outlined.MusicNote, fileTintForKind(EntryKind.AUDIO)) { vm.openCategory("Audio", EntryKind.AUDIO) },
-        Category("Docs", Icons.Outlined.Description, fileTintForKind(EntryKind.DOCUMENT)) { vm.openCategory("Documents", EntryKind.DOCUMENT) },
-        Category("Download", Icons.Outlined.Download, palette.accentDeep) { vm.openDownloads() },
+        Category("Documents", Icons.Outlined.Description, fileTintForKind(EntryKind.DOCUMENT)) { vm.openCategory("Documents", EntryKind.DOCUMENT) },
+        Category("Downloads", Icons.Outlined.Download, palette.accentDeep) { vm.openDownloads() },
         Category("Archives", Icons.Outlined.Archive, fileTintForKind(EntryKind.ARCHIVE)) { vm.openCategory("Archives", EntryKind.ARCHIVE) },
-        Category("Recent", Icons.Outlined.History, palette.secondary) { vm.openCategory("Recent files", null, recent = true) },
-        Category("Apps", Icons.Outlined.Apps, fileTintForKind(EntryKind.APK)) { vm.loadApps() },
+    )
+    val tools = listOf(
+        Tool("Analyzer", Icons.Outlined.BarChart) {
+            vm.analyze(Location.Local(Environment.getExternalStorageDirectory().absolutePath))
+        },
+        Tool("Organize", Icons.AutoMirrored.Outlined.Rule) { vm.openOrganizer() },
+        Tool("Cleanup", Icons.Outlined.CleaningServices) { vm.openCleanup() },
     )
 
+    val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomContentPadding = HomeFloatingBarHeight + navigationBarBottom + HomeBottomContentGap
+
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenDrawer) { Icon(Icons.Outlined.Menu, "Menu", tint = TextSecondary) }
+                ClayIconButton(
+                    icon = Icons.Outlined.Menu,
+                    contentDescription = "Menu",
+                    onClick = onOpenDrawer,
+                    tint = palette.textSecondary,
+                )
                 Wordmark(modifier = Modifier.weight(1f), compact = true)
             }
         }
         if (!vm.storageGranted) {
             item {
-                AnatejCard(onClick = { host.requestStorageAccess() }, contentPadding = PaddingValues(14.dp)) {
+                ClayCard(onClick = { host.requestStorageAccess() }, contentPadding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Security, null, tint = Gold)
+                        Icon(Icons.Outlined.Security, null, tint = palette.accent)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Allow access to all files", color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-                            Text("Required for shared storage and SD cards.", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("Allow access to all files", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text("Required for shared storage and SD cards.", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("GRANT", color = Gold, style = MaterialTheme.typography.labelSmall)
+                        Text("Grant access", color = palette.accentDeep, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
         item { StorageOverview(vm.volumes) { volume -> vm.openLocation(volume.location) } }
 
-        if (vm.bookmarks.isNotEmpty() || vm.cloudFolders.isNotEmpty()) {
-            item {
-                SectionLabel("Pinned places")
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(vm.bookmarks, key = { "bookmark-" + it.key }) { bookmark ->
-                        PlaceChip(Icons.Outlined.BookmarkBorder, bookmark.label, bookmark.key.substringAfter(':').trimStart('/')) { vm.openBookmark(bookmark.key) }
-                    }
-                    items(vm.cloudFolders, key = { "cloud-" + it.treeUri }) { cloud ->
-                        PlaceChip(Icons.Outlined.Cloud, cloud.label, "Document tree") { vm.openCloudFolder(cloud.treeUri) }
-                    }
-                }
-            }
-        }
-
         if (vm.homeRecents.isNotEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Recent files")
                     Spacer(Modifier.weight(1f))
-                    Text("SEE ALL", color = Gold, style = MaterialTheme.typography.labelSmall, modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { vm.openCategory("Recent files", null, recent = true) }.padding(8.dp))
+                    Text(
+                        "See all",
+                        color = palette.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { vm.openCategory("Recent files", null, recent = true) }
+                            .padding(8.dp),
+                    )
                 }
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(8.dp))
             }
-            items(vm.homeRecents.take(4), key = { it.location.key }) { entry ->
+            itemsIndexed(vm.homeRecents.take(4), key = { _, it -> it.location.key }) { _, entry ->
                 Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
                     RecentFileRow(entry) { vm.openEntry(entry) }
                 }
@@ -177,132 +177,107 @@ fun HomeScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         item {
             SectionLabel("Categories")
             Spacer(Modifier.height(8.dp))
-            categories.chunked(columns).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                    rowItems.forEach { category -> CategoryTile(category, Modifier.weight(1f)) }
-                    repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                categories.chunked(columns).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowItems.forEach { category ->
+                            CategoryTile(category, Modifier.weight(1f))
+                        }
+                        repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
 
         item {
-            Text("Private. Offline. Yours.", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+            SectionLabel("Tools")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                tools.forEach { tool -> ToolTile(tool, Modifier.weight(1f)) }
+            }
         }
     }
 }
 
 private data class Category(val label: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
-private data class Tool(val label: String, val icon: ImageVector, val tint: Color? = null, val onClick: () -> Unit)
+private data class Tool(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 @Composable
 private fun StorageOverview(volumes: List<Volume>, onOpen: (Volume) -> Unit) {
     val volume = volumes.firstOrNull()
-    AnatejCard(
+    val reduced = LocalClayReducedMotion.current
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val targetFraction = volume?.usedFraction ?: 0f
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (reduced || started) targetFraction else 0f,
+        animationSpec = if (reduced) snap() else tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "storageHeroProgress",
+    )
+    val palette = LocalClayPalette.current
+    ClayCard(
         onClick = if (volume != null) ({ onOpen(volume) }) else null,
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(CircleShape).background(Gold.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.FolderOpen, null, tint = Gold, modifier = Modifier.size(25.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(volume?.name ?: "Storage", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (volume != null) formatBytes(volume.usedBytes) + " used · " + formatBytes(volume.freeBytes) + " free"
-                    else "Grant access to read storage",
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+        Column(Modifier.fillMaxWidth()) {
+            Text(volume?.name ?: "Storage", color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (volume != null) formatBytes(volume.usedBytes) + " used · " + formatBytes(volume.freeBytes) + " free"
+                else "Grant access to read storage",
+                color = palette.textMuted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         Spacer(Modifier.height(16.dp))
-        StorageBar(volume?.usedFraction ?: 0f)
+        StorageBar(animatedFraction)
         Spacer(Modifier.height(8.dp))
-        Row {
-            Text(
-                if (volume != null) ((volume.usedFraction * 100).toInt()).toString() + "% used" else "No volume",
-                color = TextSecondary,
-                style = MaterialTheme.typography.labelMedium,
-            )
-            Spacer(Modifier.weight(1f))
-            Text("Tap to open", color = Gold, style = MaterialTheme.typography.labelMedium)
-        }
-        if (volumes.size > 1) {
-            Spacer(Modifier.height(12.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(volumes, key = { it.location.key }) { item ->
-                    Row(
-                        Modifier.clip(MaterialTheme.shapes.large).background(SurfaceRaised).clickable { onOpen(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Outlined.Storage, null, tint = Gold, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(item.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
+        Text(
+            if (volume != null) ((volume.usedFraction * 100).toInt()).toString() + "% used" else "No volume",
+            color = palette.textSecondary,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
 @Composable
 private fun CategoryTile(category: Category, modifier: Modifier = Modifier) {
+    val palette = LocalClayPalette.current
     ClayCard(
         onClick = category.onClick,
         modifier = modifier.fillMaxWidth().heightIn(min = 92.dp),
         contentPadding = PaddingValues(12.dp),
     ) {
         Icon(category.icon, null, tint = category.tint, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(9.dp))
-        Text(category.label, color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun PlaceChip(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    ClayCard(
-        onClick = onClick,
-        modifier = Modifier.width(210.dp),
-        contentPadding = PaddingValues(12.dp),
-        elevation = 6.dp,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Gold, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        }
+        Spacer(Modifier.height(8.dp))
+        Text(category.label, color = palette.textPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun ToolTile(tool: Tool, modifier: Modifier = Modifier) {
+    val palette = LocalClayPalette.current
     ClayCard(
         onClick = tool.onClick,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(13.dp),
-        elevation = 6.dp,
+        modifier = modifier.fillMaxWidth().heightIn(min = 92.dp),
+        contentPadding = PaddingValues(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(tool.icon, null, tint = tool.tint ?: Gold, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(tool.label, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Icon(tool.icon, null, tint = palette.accent, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(tool.label, color = palette.textPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun RecentFileRow(entry: FileEntry, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    val palette = LocalClayPalette.current
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         FileGlyph(entry, 36.dp)
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(entry.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.location.key.substringAfter(':').trimStart('/'), color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.name, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.location.key.substringAfter(':').trimStart('/'), color = palette.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(formatShortDate(entry.lastModified), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+        Text(formatShortDate(entry.lastModified), color = palette.textMuted, style = MaterialTheme.typography.labelSmall)
     }
 }

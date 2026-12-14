@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Lavender clay launcher background.
+    Palette tokens (ClayPalette.Light):
+      #6251C8 = accent, #4A3AA6 = accentDeep.
+    The two darker stops are darkened derivatives of accentDeep
+    (towards black) so the folder + window foreground stays readable on launchers.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -9,13 +16,13 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="54"
-                android:centerY="12"
-                android:gradientRadius="100">
-                <item android:color="#FF0B5AA6" android:offset="0" />
-                <item android:color="#FF073B7C" android:offset="0.34" />
-                <item android:color="#FF041845" android:offset="0.72" />
-                <item android:color="#FF020B26" android:offset="1" />
+                android:centerX="51.84"
+                android:centerY="19.44"
+                android:gradientRadius="99.36">
+                <item android:color="#FF6251C8" android:offset="0" />
+                <item android:color="#FF4A3AA6" android:offset="0.4" />
+                <item android:color="#FF2E2469" android:offset="0.78" />
+                <item android:color="#FF181238" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>

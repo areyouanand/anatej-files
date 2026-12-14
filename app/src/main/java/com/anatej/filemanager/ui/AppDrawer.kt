@@ -1,7 +1,10 @@
 package com.anatej.filemanager.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,17 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
@@ -35,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,18 +42,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
-import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.formatBytes
-import androidx.compose.ui.graphics.luminance
-import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
-import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.SurfaceRaised
-import com.anatej.filemanager.ui.theme.TextMuted
-import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
+import com.anatej.filemanager.ui.theme.LocalClaySpec
+import com.anatej.filemanager.ui.theme.clayPressScale
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppDrawer(
     vm: FileManagerViewModel,
@@ -63,11 +56,12 @@ fun AppDrawer(
     onOpenAbout: () -> Unit,
     onToggleTheme: () -> Unit,
 ) {
-    val volume = vm.volumes.firstOrNull()
+    val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
     ModalDrawerSheet(
-        drawerContainerColor = SurfaceRaised,
-        drawerContentColor = TextPrimary,
-        drawerShape = RoundedCornerShape(topEnd = 36.dp, bottomEnd = 36.dp),
+        drawerContainerColor = palette.surfaceRaised,
+        drawerContentColor = palette.textPrimary,
+        drawerShape = RoundedCornerShape(topEnd = spec.cornerExtraLarge, bottomEnd = spec.cornerExtraLarge),
         modifier = Modifier.fillMaxHeight(),
     ) {
         Column(
@@ -76,113 +70,70 @@ fun AppDrawer(
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Wordmark()
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Your files, thoughtfully organized",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Spacer(Modifier.height(10.dp))
-            if (volume != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(SurfaceRaised.copy(alpha = 0.65f))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.Storage, contentDescription = null, tint = Gold, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "${formatBytes(volume.freeBytes)} free",
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // The primary volume is already shown in the summary card above.
-            // List only additional volumes here so its name is not repeated.
-            val otherVolumes = vm.volumes.drop(1)
-            if (otherVolumes.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                SectionLabel("Other storage")
-                Spacer(Modifier.height(4.dp))
-                otherVolumes.forEach { volumeItem ->
+            if (vm.volumes.isNotEmpty()) {
+                SectionLabel("Storage")
+                vm.volumes.forEach { volume ->
                     DrawerItem(
                         Icons.Outlined.Storage,
-                        volumeItem.name,
-                        {
-                            vm.openLocation(volumeItem.location)
+                        volume.name,
+                        subtitle = "${formatBytes(volume.freeBytes)} free of ${formatBytes(volume.totalBytes)}",
+                        onClick = {
+                            vm.openLocation(volume.location)
                             onClose()
                         },
-                        onClose,
-                        subtitle = "${formatBytes(volumeItem.freeBytes)} free",
                     )
                 }
             }
 
             if (vm.bookmarks.isNotEmpty() || vm.cloudFolders.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 SectionLabel("Places")
-                Spacer(Modifier.height(4.dp))
                 vm.bookmarks.forEach { bookmark ->
                     DrawerItem(
                         Icons.Outlined.BookmarkBorder,
                         bookmark.label,
-                        { vm.openBookmark(bookmark.key); onClose() },
-                        onClose,
+                        onClick = {
+                            vm.openBookmark(bookmark.key)
+                            onClose()
+                        },
                     )
                 }
                 vm.cloudFolders.forEach { cloud ->
                     DrawerItem(
                         Icons.Outlined.Cloud,
                         cloud.label,
-                        { vm.openCloudFolder(cloud.treeUri); onClose() },
-                        onClose,
+                        onClick = {
+                            vm.openCloudFolder(cloud.treeUri)
+                            onClose()
+                        },
                     )
                 }
             }
 
             if (vm.rootAvailable) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 SectionLabel("Advanced")
-                Spacer(Modifier.height(4.dp))
                 DrawerItem(
                     Icons.Outlined.Terminal,
                     "Root explorer",
-                    {
-                        if (vm.rootEnabled) vm.openRoot() else vm.onSettings()
+                    subtitle = if (vm.rootEnabled) "Enabled" else "Enable in Settings",
+                    onClick = {
+                        if (vm.rootEnabled) vm.openRoot() else onOpenSettings()
                         onClose()
                     },
-                    onClose,
-                    subtitle = if (vm.rootEnabled) "Enabled" else "Enable in Settings",
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
-            val dark = LocalClayPalette.current.background.luminance() < 0.5f
-            DrawerItem(
-                if (dark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                if (dark) "Switch to light" else "Switch to dark",
-                onToggleTheme,
-                onClose,
-            )
-            DrawerItem(Icons.Outlined.Settings, "Settings", onOpenSettings, onClose)
-            DrawerItem(Icons.Outlined.Info, "About", onOpenAbout, onClose)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 "Anatej Files ${BuildConfig.VERSION_NAME} · GPL-3.0",
-                color = TextMuted,
+                color = palette.textMuted,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -194,32 +145,33 @@ private fun DrawerItem(
     icon: ImageVector,
     title: String,
     onClick: () -> Unit,
-    onClose: () -> Unit,
     subtitle: String? = null,
 ) {
+    val palette = LocalClayPalette.current
+    val spec = LocalClaySpec.current
+    val shape = RoundedCornerShape(spec.cornerSmall)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable { onClick(); onClose() }
             .heightIn(min = 48.dp)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .clayPressScale(pressed, 0.98f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = clayIndication(),
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(Gold.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = Gold, modifier = Modifier.size(17.dp))
-        }
-        Spacer(Modifier.width(11.dp))
+        Icon(icon, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                color = TextPrimary,
+                color = palette.textPrimary,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -227,9 +179,10 @@ private fun DrawerItem(
             if (subtitle != null) {
                 Text(
                     subtitle,
-                    color = TextMuted,
+                    color = palette.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
