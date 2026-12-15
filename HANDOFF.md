@@ -1,10 +1,10 @@
-# Handoff — Anatej Files 1.3.0
+# Handoff — Anatej Files 1.3.1
 
 **Date:** 2026-12-15
 **Workspace:** `/mnt/NewVolume/AI stuff/Anatej File Manager`
 **Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
 **License:** GPL-3.0
-**Status:** v1.3.0 release source. Debug/release builds and lint green, 90 JVM tests green.
+**Status:** v1.3.1 release source. Launcher icon restored from 1.0. Debug/release builds and lint green, 90 JVM tests green.
 Verified on the OnePlus Pad OPD2203 (Android 15) for swipe windows, path restore, cross-window
 copy/cut/paste, drag-select, drag/drop, archive preflight, theme controls, and the new launcher
 icon.

@@ -6,7 +6,7 @@ browsing, archives, a recycle bin, storage analysis, app backups, built-in viewe
 and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.3.0
+- **Version:** 1.3.1
 - **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
 - **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, unified claymorphism design system
 - **License:** GPL-3.0
@@ -240,7 +240,7 @@ a device/emulator. Run both with:
 
 ## Status
 
-**1.3.0 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** This release adds
+**1.3.1 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** Launcher icon restored from 1.0. This release adds
 two full-width swipeable file windows with remembered paths on launch, cross-window copy/cut/paste,
 drag-and-drop ghost feedback with Move/Copy confirmation, archive extraction preflight with
 space-saving ZIP batch extraction, persistent operation history, an organizer/cleanup suite, and
