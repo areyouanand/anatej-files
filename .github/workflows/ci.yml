@@ -29,3 +29,4 @@ jobs:
           name: anatej-files-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
+          retention-days: 7
