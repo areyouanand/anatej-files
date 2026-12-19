@@ -139,3 +139,18 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Keep the full native library set in the universal APK. Publish only one
+// architecture-specific APK, even when more ABIs are available for testing.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            if (output.filters.any {
+                    it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI &&
+                        it.identifier != "arm64-v8a"
+                }) {
+                output.enabled.set(false)
+            }
+        }
+    }
+}

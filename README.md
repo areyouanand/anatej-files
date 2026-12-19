@@ -124,8 +124,7 @@ Requirements:
 `local.properties` points at the SDK on this machine and is not required in a fresh checkout;
 Android Studio recreates it.
 
-Builds produce a universal APK plus ABI-specific APKs for `arm64-v8a`, `armeabi-v7a`,
-and `x86_64`. Use the universal debug APK for the simplest local install:
+Builds produce a universal APK and an ARM64-v8a APK. For a local install use the universal debug APK.
 
 ```
 app/build/outputs/apk/debug/app-universal-debug.apk
