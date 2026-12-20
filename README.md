@@ -14,6 +14,17 @@ and password-based file encryption.
 > Solid File Explorer is a proprietary app. This project is an independent open-source
 > implementation of the same category of features and is not affiliated with or endorsed by it.
 
+## Install or update
+
+Download the [universal APK](https://github.com/areyouanand/anatej-files/releases/download/v1.4.0/app-universal-release.apk)
+if you are unsure which build to use. For an ARM64 device, you can use the
+[ARM64 APK](https://github.com/areyouanand/anatej-files/releases/download/v1.4.0/app-arm64-v8a-release.apk).
+The [v1.4.0 release](https://github.com/areyouanand/anatej-files/releases/tag/v1.4.0)
+includes `SHA256SUMS.txt` for both files.
+
+Open the signed APK and choose **Update** to keep your existing release installation
+and app data. The debug build uses a separate package, `com.anatej.filemanager.debug`.
+
 ## Features
 
 ### Browsing
@@ -65,7 +76,7 @@ The clipboard holds up to 12 batches during a session. Choose a batch in **Clipb
 | Local | Internal, SD card and USB through All files access |
 | SAF | Any Android document provider — Google Drive, OneDrive, Dropbox, network apps |
 | Root | `su`-backed browsing of protected paths on rooted devices |
-| FTP / FTPS | Plain and explicit-TLS FTP |
+| FTP / FTPS | Plain FTP, explicit FTPS (default port 21) and implicit FTPS on port 990 |
 | SFTP | Password authentication |
 | SMB | SMB2/3 through jcifs-ng |
 | WebDAV | Nextcloud, ownCloud, generic WebDAV servers |
@@ -136,7 +147,7 @@ Requirements:
 ./gradlew assembleDebug          # debug APK
 ./gradlew assembleRelease        # release APK (signed when keystore.properties exists)
 ./gradlew testDebugUnitTest      # JVM unit tests
-./gradlew lintDebug              # Android lint
+./gradlew lintDebug lintRelease  # inspect both reports under app/build/reports/
 ```
 
 `local.properties` points at the SDK on this machine and is not required in a fresh checkout;
@@ -166,12 +177,27 @@ The release build type picks it up automatically. Without the file, `assembleRel
 unsigned APK. Back up the keystore: losing it prevents Android from accepting updates over an
 installed release.
 
+### GitHub workflows
+
+- [CI](.github/workflows/ci.yml) runs JVM tests and builds the debug app on pull requests
+  and pushes to `main`. It uploads the universal debug APK.
+- [Release](.github/workflows/release.yml) tests and signs both release APKs and produces
+  `SHA256SUMS.txt`. Run it manually on `main` to verify signing without publishing.
+  Pushing a `v*` tag triggers publication to GitHub Releases.
+- Workflow artifacts expire after seven days. Use the [Releases page](https://github.com/areyouanand/anatej-files/releases)
+  for signed downloads. [Dependabot](.github/dependabot.yml) checks Gradle dependencies
+  and GitHub Actions weekly.
+
+See the [maintainer handoff](HANDOFF.md) for the release checklist and verification results.
+
 ## Project layout
 
 ```
 app/src/main/java/com/anatej/filemanager/
   MainActivity.kt              app shell, permissions, drawer, properties dialog
   FileManagerViewModel.kt      navigation, panes, tabs, operations, features
+  Workspace.kt                 folder styles and saved view preferences
+  Transfers.kt                 transfer service, queue and undo records
   AnatejFilesApp.kt
   core/
     Models.kt                  locations, entries, sorting, path helpers
@@ -192,7 +218,8 @@ app/src/main/java/com/anatej/filemanager/
     ThumbnailLoader.kt         image/video/PDF/APK thumbnails
     Prefs.kt                   settings, bookmarks, cloud folders, remote profiles
   ui/
-    theme/                     clay palette, shapes, typography, motion, compatibility tokens
+    Atlas.kt, Glass.kt         Atlas styling and surface effects
+    theme/                     palette, shapes, typography, motion, compatibility tokens
     Common.kt                  cards, fields, dialogs, surface, wordmark
     FileVisuals.kt             type icons, colours and thumbnails
     AppDrawer.kt               navigation drawer
@@ -205,11 +232,13 @@ app/src/main/java/com/anatej/filemanager/
 - No account, analytics, ads or telemetry.
 - `INTERNET` is used only by the remote-storage clients you configure.
 - Remote passwords are encrypted with AES-256-GCM using a non-exportable Android Keystore key
-  before being written to app-private `SharedPreferences`. Backups and cleartext traffic are
-  disabled. Use dedicated accounts and revoke credentials you stop using.
+  before being written to app-private `SharedPreferences`. App backups are disabled.
+- Plain FTP sends credentials and file contents without encryption. Prefer FTPS or SFTP.
+  FTPS checks the hostname and certificate chain against the Android trust store.
+  A server with an untrusted certificate may fail to connect.
 - SFTP pins the server's host key on first use (SHA-256 fingerprint). A later connection with a
   different key is rejected; Settings → SFTP host keys resets the pins if you trust a changed key.
-- WebDAV requires `https://`. Host keys and credentials are never uploaded or telemetry'd.
+- WebDAV requires `https://`.
 - Root mode executes commands through `su`; it is only available when the device grants root.
 - File encryption is portable: the `.anatej` file contains a magic header, salt, nonce and
   iteration count, then AES-256-GCM ciphertext. A wrong password fails the authentication tag

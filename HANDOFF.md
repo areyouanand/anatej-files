@@ -1,134 +1,87 @@
-# Handoff — Anatej Files 1.3.1
+# Anatej Files maintainer handoff
 
-**Date:** 2026-12-15
-**Workspace:** `/mnt/NewVolume/AI stuff/Anatej File Manager`
-**Package:** `com.anatej.filemanager` (debug: `com.anatej.filemanager.debug`)
-**License:** GPL-3.0
-**Status:** v1.3.1 release source. Launcher icon restored from 1.0. Debug/release builds and lint green, 90 JVM tests green.
-Verified on the OnePlus Pad OPD2203 (Android 15) for swipe windows, path restore, cross-window
-copy/cut/paste, drag-select, drag/drop, archive preflight, theme controls, and the new launcher
-icon.
+Updated 20 December 2026 · [README](README.md) · [Earlier device and design notes](https://github.com/areyouanand/anatej-files/blob/v1.4.0/HANDOFF.md)
 
----
+## Release status
 
-## 0. UI/UX overhaul — 2026-12-10
+[Anatej Files v1.4.0](https://github.com/areyouanand/anatej-files/releases/tag/v1.4.0)
+is the published Android release. The release tag points to `9672d2a`, version code 6.
+The [changes through a511559](https://github.com/areyouanand/anatej-files/compare/v1.4.0...a511559)
+only updated the two GitHub workflows. No app rebuild is needed for those workflow changes.
 
-The working tree now includes a broad usability pass:
+| Verification | Result |
+|---|---|
+| Local debug and optimized release | Both built successfully. Both Android lint reports had zero errors and zero warnings. |
+| JVM tests | 92 passed, none skipped. |
+| Android emulator | 10 tests passed, including selection and clipboard layout, folder preferences, undo, deletion, adaptive icons and FTPS initialization. |
+| Local FTP server | Login, logout and disconnect passed for plain FTP, explicit FTPS and implicit FTPS. |
+| Published APKs | Both matched the published SHA-256 checksums and the v1.3.1 signing certificate. |
+| OnePlus Pad OPD2203 | Signed ARM64 update installed over v1.3.1. Android reported `com.anatej.filemanager` v1.4.0, build 6. The full hardware checklist remains open. |
 
-- Redesigned Home with global search, continue browsing, pinned places, recents, compact categories, and tools.
-- Browser type filters, visible sort/view controls, contextual Paste FAB, file-action bottom sheets, and copy-conflict choices.
-- Search across folders/internal/all volumes with type/date/size filters, recent searches, grouped results, and content snippets.
-- Operations centre with determinate transfer progress, cancellation, failure details, and retry; delete undo.
-- Searchable settings, editable remote connections with retry/error states, responsive dual-pane split, row density, larger touch targets, and reduced-motion support.
-- New `SearchFiltersTest` and `SearchEngineTest` suites. `testDebugUnitTest`, `assembleDebug`, and `lintDebug` pass.
+## Build and verify
 
-The overhaul has been exercised on the OnePlus Pad OPD2203 (Android 15) and is shipping in v1.3.0.
+Use JDK 17, Android SDK platform 37.1 and the checked-in Gradle wrapper. The app targets
+API 37 and supports API 28 and later. See [build and signing instructions](README.md#build).
+On Windows use `.\gradlew.bat` in place of `./gradlew`.
 
-### Claymorphism redesign
-
-- Removed the six legacy themes, accent picker, theme-specific row layouts, and animated ambient canvases.
-- Added the clay palette, typography, shapes, motion tokens, shared clay components, and a custom floating bottom bar.
-- Reworked Home, Browser, Search, Settings, Operations, Library, Analyzer, Trash, Apps, About, drawer, and viewers around the shared clay system.
-- Added a non-blocking task tray with detailed byte progress, speed, ETA, cancellation, and history.
-- Added reduced-motion-aware transitions/list entrances, contrast tests, and large-font/touch-target improvements.
-- Added a persistent System / Light / Dark / Scheduled theme setting with a matching dark clay palette, dynamic system bars, and a dark launch theme.
-- Added six clay accent palettes, Material You dynamic accents on Android 12+, AMOLED dark, high contrast, shadow-depth controls, live theme preview, quick theme toggle, theme-aware file colors, and theme settings export/import.
-- Added persistent operation history across restarts.
-- Added advanced search: glob patterns, regex, exclusions, and bounded archive-text search.
-- Added recursive organization with folder-structure preservation and built-in presets.
-- Added Cleanup tools for duplicates, empty folders, large files, and old files.
-- Dual-pane improvements: right-pane folder navigation no longer redirects to the left pane, per-pane storage/volume picker, per-pane add/paste controls, active-pane back history, responsive per-pane grid columns, clearer divider, and pane-aware create/bookmark/analyze actions.
-- Added extended-hold drag and drop onto folders with a gold item ripple, a ghost preview following the finger, Move/Copy choice on drop, a cancel FAB, and transfer progress.
-- Improved multi-select drag across items with path sampling, removed the layout-shifting drag hint row in favor of toasts and overlays, and moved Filter/Sort/Grid controls into the three-dot menu.
-- Added a preview-first file organizer with type, extension, date, and size strategies; move/copy; hidden-file and conflict controls; source-folder picker; browser overflow entry; and progress/history integration.
-- Tablet audit on OPD2203 fixed dark sheet scrims, duplicate selection bars, selection-mode FAB overlap, palette-aware dark shadows and glyph borders, responsive tablet grid columns, drawer navigation inset, and sheet expansion.
-- Added archive extraction preflight: extracted-size estimate, free-space and safety-margin checks, high-compression warning, optional delete-after-extract, and guarded space-saving batch extraction for local ZIPs (extract batch, rewrite remaining archive with atomic replace).
-- Compacted the floating bottom bar and separated the Add/Paste FAB beside it as a matching clay surface; removed duplicate paste buttons and removed the duplicate top-bar back arrow and window-header add button, and enlarged the clipboard clear button.
-- Browser now uses two full-width swipeable windows instead of side-by-side dual pane; edge-swipe drawer is disabled in Files, both window paths and the active window are restored on launch, and copy/cut/paste works between windows.
-- Added `ArchiveSpacePlannerTest`; unit suite is now 90 tests.
-- Replaced the launcher icon with a gold/blue overlapping-window icon (Chroma1-HD Q8 via ComfyUI, seed 51), packaged as adaptive icon foreground PNGs across densities plus a vector background. The monochrome layer was omitted so launchers keep the color artwork when themed icons are enabled.
-
-### Post-release safety and navigation pass
-
-- Copy/move conflicts now support Keep both, Replace, Skip, and Merge folders. Merge reuses directories and keeps conflicting files as separate copies.
-- Rename checks for existing names and offers Keep both, Replace, or Skip. Batch rename generates collision-safe names.
-- Copy/move progress now includes current-file bytes, overall bytes when known, transfer speed, ETA, and item count. Operations history records transferred byte totals.
-- Back navigation now returns to the previous screen instead of always jumping to the browser/app folder.
-- Remote storage was removed from the Home tools and navigation drawer.
-
-## 1. What this is
-
-A Kotlin + Jetpack Compose file manager (minSdk 28, compile/target 36) with a unified light
-claymorphism design system. It covers local storage, SAF cloud folders, root browsing, archives,
-a recycle bin, storage analysis, app backups, viewers, checksums, and password-based file encryption.
-
-## 2. Device pass already completed (CPH2841, Android 17)
-
-Installed with:
-
-```bash
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+./gradlew :app:lintDebug :app:lintRelease
+./gradlew :app:connectedDebugAndroidTest
 ```
 
-Confirmed by hand / screenshots / logcat:
+The last command requires a device or emulator. Review both `lint-results-debug.xml`
+and `lint-results-release.xml` under `app/build/reports/`. The current build allows lint
+findings without failing the Gradle task. If a cached build reports missing launcher
+resources, rerun the affected tasks after `:app:clean` with `--no-build-cache`.
 
-- Cold launch succeeds; process stays alive; no `FATAL EXCEPTION`.
-- **All files access** granted through the ColorOS settings UI (shell `appops` is blocked on this
-  device). After the grant, the home banner disappeared.
-- Internal storage browses at `/storage/emulated/0`; folders (Android, ColorOS, DCIM, Documents,
-  Download, Movies, Music, My Music, Pictures) render with names, dates and folder glyphs.
-- Home storage card opens the volume browser (it previously opened Settings).
-- Volume-aware title/tab/breadcrumb: “Internal storage”, not “0” / `storage/emulated/0`.
-- Theme engine switched live to **Matrix** (1/0 rain, terminal monospace and chrome) and back.
-- No crash in `adb logcat` during browse/theme changes.
+## GitHub Actions and signing
 
-### Final UI pass built but NOT installed
+The workflows use `actions/checkout@v7`, `actions/setup-java@v6` and
+`actions/upload-artifact@v7`. Publishing uses `softprops/action-gh-release@v3`.
+These actions use Node 24. The Android build still runs on Temurin 17.
 
-The phone was taken before these could be re-installed and visually checked:
+- [CI verification](https://github.com/areyouanand/anatej-files/actions/runs/50653543546)
+  passed with zero annotations. Pull requests read the Gradle cache without writing to it.
+- [Release verification on main](https://github.com/areyouanand/anatej-files/actions/runs/50654426617)
+  passed with zero annotations. Signing, checksums and artifact upload ran. Publication
+  was skipped because the run used a branch. The upgraded publishing action will first
+  execute on the next release tag.
+- [Original v1.4.0 publication](https://github.com/areyouanand/anatej-files/actions/runs/50653378799)
+  predates these upgrades. Its historical deprecation annotations remain in that run.
 
-1. **Home duplicate removed** — the large storage card plus the “STORAGE → Internal storage” row
-   were both showing the same volume. The list now appears only as “Other storage” for extra
-   volumes (SD/USB); a single-volume phone shows only the card.
-2. **Browser chrome collapsed at a volume root** — previously three “Internal storage” labels
-   (title, tab, breadcrumb). The single-tab strip is hidden when there is only one tab, and the
-   breadcrumb is hidden at the root. New tab / Refresh move to the overflow menu.
-3. **Overflow menu anchoring** — the three-dot menu and sort menu now render inside a `Box` that
-   also contains the three-dot button, so the dropdown opens next to the button instead of far
-   away. The selection-mode three-dot menu is anchored the same way.
-4. **About screen** — Settings → About now opens a dedicated screen with app/version/package,
-   feature list, privacy notes, GPL-3.0 licence summary and build credits.
+### Next release
 
-To install the latest build:
+1. Increment both `versionCode` and `versionName` in [app/build.gradle.kts](app/build.gradle.kts).
+   Update the README download links and release notes. Run the build and verification steps above.
+2. Check that the [CI workflow](.github/workflows/ci.yml) passed on the intended commit.
+   To rehearse signing, run `gh workflow run release.yml --ref main` from a trusted checkout.
+3. The [release workflow](.github/workflows/release.yml) reads `KEYSTORE_BASE64`,
+   `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` from GitHub secrets.
+   Keep signing files and credentials out of version control.
+4. Push a new version tag matching `v*` when ready to publish. Confirm that the release contains
+   `app-universal-release.apk`, `app-arm64-v8a-release.apk` and `SHA256SUMS.txt`.
+   GitHub Actions artifacts expire after seven days. Release assets are separate.
+5. Download the assets, run `sha256sum -c SHA256SUMS.txt` in their directory and use
+   `apksigner verify --print-certs` on each APK. Compare the signer with the previous release.
+   Check the selected device with `adb devices -l` before an in-place update using
+   `adb -s SERIAL install -r app-universal-release.apk`.
 
-```bash
-adb install -r -g "app/build/outputs/apk/debug/app-debug.apk"
-```
+## Implementation notes
 
-## 3. Build and test status
+The Atlas interface uses a fixed-height icon dock for navigation and selection actions.
+Keep screen-reader descriptions when changing icons. The two file windows share the
+same layout and retain separate locations. Permanent deletion applies to the current
+confirmation only when the recycle bin is enabled.
 
-```bash
-./gradlew testDebugUnitTest        # 90 tests, 0 failures
-./gradlew assembleDebug            # BUILD SUCCESSFUL
-./gradlew assembleRelease          # BUILD SUCCESSFUL, R8 + resource shrinking
-./gradlew lintDebug                # BUILD SUCCESSFUL (warnings only)
-```
+The `platformCommonsNet` build task removes the bundled permissive trust managers.
+The [platform adapter](app/src/main/java/org/apache/commons/net/util/TrustManagerUtils.kt)
+supplies the factory called by `FTPSClient`. The app also enables hostname checks.
+When upgrading Commons Net, check the factory signature, excluded class names and
+runtime dependencies. Commons IO is explicitly required for disconnect. Rerun
+`RemoteModelsTest`, `FtpsClientTest` and the local connection checks.
 
-Artifacts:
-
-```
-app/build/outputs/apk/debug/app-universal-debug.apk
-app/build/outputs/apk/release/app-universal-release.apk
-app/build/outputs/apk/release/app-arm64-v8a-release.apk
-app/build/outputs/apk/release/app-armeabi-v7a-release.apk
-app/build/outputs/apk/release/app-x86_64-release.apk
-```
-
-The debug APK is large because debug does not shrink and bundles BouncyCastle, sshj, jcifs-ng,
-OkHttp, Commons Compress and junrar. Release builds use R8 and resource shrinking; ABI splits
-plus a universal APK are produced. Release signing uses the production Anatej key through
-`keystore.properties` (never commit the keystore or passwords).
-
-## 4. Feature map
+## Feature map
 
 | Area | Implementation |
 |---|---|
@@ -143,51 +96,18 @@ plus a universal APK are produced. Release signing uses the production Anatej ke
 | Checksums + encryption | `core/FileCrypto.kt` |
 | Search / analyzer / media / apps | `SearchEngine.kt`, `StorageAnalyzer.kt`, `MediaRepository.kt`, `AppRepository.kt` |
 | Viewers | `ui/screens/ViewerScreens.kt` |
-| Claymorphism, motion, shared components | `ui/theme/*`, `ui/ClayComponents.kt`, `ui/ClayNavigation.kt` |
+| Atlas, motion, shared components | `ui/Atlas.kt`, `ui/Glass.kt`, `ui/theme/*`, `ui/ClayComponents.kt`, `ui/ClayNavigation.kt` |
 | Home, settings, about, remote, trash, apps, analyzer, search | `ui/screens/*` |
 
-## 5. Remaining device checklist
+## Hardware regression checklist
 
-1. Latest UI pass: duplicate storage, root chrome, anchored three-dot menus, About screen.
-2. SD card and USB volume listing/writes.
-3. SAF: Drive/OneDrive tree, copy in/out, rename, delete.
-4. Root: grant `su`, list `/data`, edit/save a text file, delete.
-5. Remote: one server of each type; list, download, upload, mkdir, rename, delete; failure/
-   reconnect behaviour.
-6. Archives: ZIP create/extract, TAR.GZ, 7z, password RAR, zip-slip safety.
-7. Viewers: image zoom/paging, PDF multi-page, video/audio, text editor save on local/SAF/root/
-   remote.
-8. Recycle bin: local + remote delete, restore, empty.
-9. Encryption: large file round trip, wrong password, cleanup.
-10. Clay screens, bottom navigation, More sheet, task tray, large font, and reduced motion on hardware.
-11. Two swipeable windows, window path restore on launch, tab add/close, back stack.
+Use disposable files and test accounts. Record the device, Android version and app build
+for each pass. Earlier device runs are linked at the top of this document.
 
-## 6. Known limitations / security notes
+- Verify stable row and dock bounds through long press, copy, paste, cancellation and window changes. Check large fonts, reduced motion, themed icons and third-party launcher masks.
+- Check tab and window restoration, folder layout persistence, drag and drop, transfer cancellation and undo. Confirm that skipping the recycle bin resets on the next deletion.
+- Test SD and USB writes, SAF provider access, partial photo selection and root operations on appropriate devices.
+- Exercise listing, transfer, rename, deletion and reconnect on real remote servers. Include a trusted FTPS server and a certificate mismatch.
+- Check archive preflight, extraction, media playback, editor saves, encrypted file round trips and cleanup after failure.
 
-- Remote passwords are encrypted with a non-exportable Android Keystore key before being stored.
-- SFTP pins host keys on first use and rejects changed keys until the pins are reset.
-- SSH key authentication is not implemented (password only).
-- ZIP passwords are not supported (7z and RAR passwords are).
-- SMB share discovery is not implemented; enter a share path.
-- FTP server mode, casting, widgets and cloud sync accounts are not implemented.
-- Remote thumbnails are skipped; full images download on demand.
-- Test suite is JVM-only. Compose UI, SAF, root, remote clients and media need a device/emulator.
-- No professional security audit.
-
-## 7. Git state
-
-```
-e9aa49a Device pass fixes: storage card navigation, volume labels and browser top bar
-64adf07 Anatej Files 1.0.0: open-source Compose file manager with Anatej themes
-```
-
-The final UI pass (duplicate storage removal, root chrome collapse, anchored menus, About screen)
-is in the working tree as the next commit.
-
-## 8. Suggested next steps
-
-1. Reinstall the latest debug APK and visually check the four final UI changes (§2).
-2. Finish the device checklist in §5.
-3. Validate the new UI/UX flows on hardware, including remote retry/edit and operations cancellation.
-4. Add tests for `FileOps.uniqueName`, remote path helpers and `FileCrypto` streaming edge cases.
-5. Optional: FTP server, casting, widgets, SMB discovery and ZIP password support.
+See [feature limitations](README.md#not-implemented-yet) and [security and privacy](README.md#security-and-privacy).
