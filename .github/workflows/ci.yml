@@ -16,6 +16,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
