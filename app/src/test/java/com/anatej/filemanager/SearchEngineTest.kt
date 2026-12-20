@@ -189,7 +189,7 @@ class SearchEngineTest {
 
         val tarMatch = matches.single { it.entry.name == "bundle.tar" }
         assertTrue(tarMatch.snippet!!.contains("Needle"))
-        assertTrue(tarMatch.snippet!!.contains("a/readme.md"))
+        assertTrue(tarMatch.snippet.contains("a/readme.md"))
     }
 
     @Test

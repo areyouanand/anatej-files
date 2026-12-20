@@ -1,11 +1,8 @@
 package com.anatej.filemanager.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,15 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,30 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.GoldBright
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.Mint
 import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Rose
 import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
 import com.anatej.filemanager.ui.theme.SurfaceSoft
@@ -89,43 +69,7 @@ fun AnatejSurface(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(palette.background, palette.surface, palette.surface),
-                    ),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            palette.ambient.copy(alpha = 0.55f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.5f, -size.height * 0.02f),
-                        radius = size.width * 1.15f,
-                    ),
-                    radius = size.width * 1.15f,
-                    center = Offset(size.width * 0.5f, -size.height * 0.02f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.secondary.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.05f, size.height * 0.22f),
-                        radius = size.width * 0.75f,
-                    ),
-                    radius = size.width * 0.75f,
-                    center = Offset(size.width * 0.05f, size.height * 0.22f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.tertiary.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(size.width * 1.05f, size.height * 0.88f),
-                        radius = size.width * 0.85f,
-                    ),
-                    radius = size.width * 0.85f,
-                    center = Offset(size.width * 1.05f, size.height * 0.88f),
-                )
-            },
+            .background(palette.background),
     ) {
         content()
     }
@@ -133,91 +77,25 @@ fun AnatejSurface(
 
 @Composable
 fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
-    val badgeShape = MaterialTheme.shapes.small
-    val gold = Gold
-    val goldBright = GoldBright
-    val cutout = LocalClayPalette.current.onAccent
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .size(if (compact) 30.dp else 36.dp)
-                .clip(badgeShape)
-                .background(Gold.copy(alpha = 0.12f))
-                .border(1.dp, Gold.copy(alpha = 0.38f), badgeShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.size(if (compact) 18.dp else 22.dp)) {
-                val w = size.width
-                val h = size.height
-                // A folder silhouette with the Anatej prism cut into it.
-                val folder = Path().apply {
-                    moveTo(w * 0.06f, h * 0.22f)
-                    lineTo(w * 0.38f, h * 0.22f)
-                    lineTo(w * 0.46f, h * 0.34f)
-                    lineTo(w * 0.94f, h * 0.34f)
-                    lineTo(w * 0.94f, h * 0.82f)
-                    lineTo(w * 0.06f, h * 0.82f)
-                    close()
-                }
-                drawPath(folder, gold.copy(alpha = 0.92f))
-                val left = Path().apply {
-                    moveTo(w * 0.50f, h * 0.38f)
-                    lineTo(w * 0.34f, h * 0.74f)
-                    lineTo(w * 0.44f, h * 0.74f)
-                    lineTo(w * 0.50f, h * 0.58f)
-                    close()
-                }
-                drawPath(left, cutout)
-                val right = Path().apply {
-                    moveTo(w * 0.50f, h * 0.38f)
-                    lineTo(w * 0.66f, h * 0.74f)
-                    lineTo(w * 0.56f, h * 0.74f)
-                    lineTo(w * 0.50f, h * 0.58f)
-                    close()
-                }
-                drawPath(right, cutout)
-                drawPath(
-                    Path().apply {
-                        moveTo(w * 0.44f, h * 0.61f)
-                        lineTo(w * 0.56f, h * 0.61f)
-                        lineTo(w * 0.53f, h * 0.68f)
-                        lineTo(w * 0.47f, h * 0.68f)
-                        close()
-                    },
-                    cutout,
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(
-                text = "ANATEJ",
-                style = MaterialTheme.typography.labelLarge,
-                color = TextPrimary,
-                letterSpacing = 3.6.sp,
-                maxLines = 1,
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(if (compact) 38.dp else 44.dp).clip(MaterialTheme.shapes.medium).background(Ink)) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.anatej.filemanager.R.drawable.ic_launcher_foreground),
+                contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.5f),
             )
-            if (!compact) {
-                Text(
-                    text = "FILES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Gold,
-                    letterSpacing = 4.4.sp,
-                    maxLines = 1,
-                )
-            }
         }
+        Spacer(Modifier.width(9.dp))
+        Text("Anatej Files", style = MaterialTheme.typography.headlineSmall, color = TextPrimary, maxLines = 1)
     }
 }
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text.uppercase(Locale.getDefault()),
-        style = MaterialTheme.typography.labelSmall,
-        color = TextMuted,
-        modifier = modifier,
-    )
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(4.dp, 14.dp).background(Gold, MaterialTheme.shapes.small))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+    }
 }
 
 @Composable
@@ -251,7 +129,6 @@ fun AnatejTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     enabled: Boolean = true,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     ClayTextField(
@@ -267,7 +144,6 @@ fun AnatejTextField(
         singleLine = singleLine,
         minLines = minLines,
         enabled = enabled,
-        visualTransformation = visualTransformation,
         keyboardActions = keyboardActions,
     )
 }
@@ -342,22 +218,24 @@ fun AnatejInputDialog(
     onDismiss: () -> Unit,
 ) {
     var value by remember { mutableStateOf(initial) }
+    val secret = if (password) remember { TextFieldState(initial) } else null
     ClayDialog(
         onDismissRequest = onDismiss,
         title = title,
         confirmLabel = confirmLabel,
-        onConfirm = { onConfirm(value.trim()) },
+        onConfirm = { onConfirm((secret?.text?.toString() ?: value).trim()) },
         dismissLabel = "Cancel",
-        confirmEnabled = allowEmpty || value.isNotBlank(),
+        confirmEnabled = allowEmpty || (secret?.text ?: value).isNotBlank(),
         content = {
-            AnatejTextField(
+            if (secret != null) {
+                ClayPasswordField(secret, label, placeholder, ImeAction.Done)
+            } else AnatejTextField(
                 value = value,
                 onValueChange = { value = it },
                 label = label,
                 placeholder = placeholder,
                 singleLine = true,
                 imeAction = ImeAction.Done,
-                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             )
         },
     )
@@ -372,10 +250,12 @@ fun EmptyState(
     action: (@Composable () -> Unit)? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(32.dp),
+        modifier = modifier.fillMaxWidth().arrive(key = title).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = Gold.copy(alpha = 0.7f), modifier = Modifier.size(52.dp))
+        Box(Modifier.size(70.dp).background(Ink, MaterialTheme.shapes.extraLarge), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Signal, modifier = Modifier.size(34.dp))
+        }
         Spacer(Modifier.height(14.dp))
         Text(title, color = TextPrimary, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
@@ -393,7 +273,7 @@ fun EmptyState(
 }
 
 @Composable
-fun LoadingLine(label: String = "Loading…", modifier: Modifier = Modifier) {
+fun LoadingLine(label: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth().padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,

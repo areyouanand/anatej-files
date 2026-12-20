@@ -1,14 +1,14 @@
 # Anatej Files
 
 An open-source Android file manager built with Kotlin and Jetpack Compose. It pairs a
-soft, accessible claymorphism design system with a full file browser: tabs, two swipeable windows, root
+custom Compose interface with tabs, two swipeable windows, root
 browsing, archives, a recycle bin, storage analysis, app backups, built-in viewers, checksums,
 and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
 - **Version:** 1.3.1
-- **Platform:** Android 9+ (minSdk 28), compile/target SDK 36
-- **UI:** Kotlin 2.2.0, Jetpack Compose Material 3, unified claymorphism design system
+- **Platform:** Android 9+ (minSdk 28), compile SDK 37.1, target SDK 37
+- **UI:** Kotlin 2.5.0, Jetpack Compose, Atlas interface
 - **License:** GPL-3.0
 
 > Solid File Explorer is a proprietary app. This project is an independent open-source
@@ -21,7 +21,7 @@ and password-based file encryption.
 - Internal storage, SD cards, USB volumes and app-private storage
 - **Tabs** with add/close, per-tab history and a breadcrumb bar
 - **Two full-width swipeable windows** with independent navigation, per-window storage/volume selection, independent history, active-window back behavior, copy/cut/paste and move operations between windows, and remembered locations on launch
-- **Drag and drop** onto folders: extended-hold gold ripple, a ghost preview that follows the finger, Move/Copy choice on drop, and a cancel FAB
+- **Drag and drop** onto folders: extended-hold accent ripple, a ghost preview that follows the finger, Move/Copy choice on drop, and a cancel FAB
 - Adaptive list and grid modes with comfortable/compact row density
 - Sort by name/size/date/type, ascending or descending, folders first
 - Show/hide dotfiles
@@ -33,11 +33,30 @@ and password-based file encryption.
 - Explicit copy/move conflict choices: keep both, replace, skip, or merge folders
 - Rename conflict protection with keep-both, replace, and skip choices
 - Rename, batch rename (`{name}`, `{ext}`, `{n}`), create folder/file, delete
-- **Recycle bin** with 30-day retention, restore, permanent delete, and undo after deletion
+- **Recycle bin** with 30-day retention, restore, undo, and a per-deletion option to skip the bin permanently
 - Properties (recursive size, file/folder count, permissions, modified date)
 - Share, open with, copy path, install APK
 - **SHA-256 checksums**
 - **AES-256-GCM file encryption** with PBKDF2-HMAC-SHA256 (`.anatej` files)
+
+### Browser shortcuts
+
+| Gesture or control | Result |
+|---|---|
+| Swipe across the list | Switch between the two windows |
+| Swipe right from the left edge | Preview the previous location, or the parent when there is no history |
+| Double-tap unused space | Go up one folder |
+| Spread or pinch two fingers | Switch to grid or list while keeping the current item in view |
+| Tap a path segment or the folder title | Navigate the path or choose recent folders and storage |
+| Hold a file, then drag to the inner edge between windows | Choose whether to move or copy into the other window |
+| Hold Add or Paste | Open the radial menu for creation, clipboard, undo and search |
+| Open an item's menu and tap the eye | Preview its contents or metadata in Quick Look |
+
+The browser remembers layout and sort order by folder. Use **Sort files → Reset folder layout** to return to the default. **Customize folder** changes its color, symbol and searchable tag. Search includes tools, apps, tagged folders, bookmarks and recent places alongside file results.
+
+The clipboard holds up to 12 batches during a session. Choose a batch in **Clipboard**, navigate to the destination and tap Paste. The transfer tray shows speed, pause, resume, cancel and queued work. Pausing takes effect at the next transfer progress checkpoint. A foreground service supports background transfers while the app session remains alive. Force-stopping the app or ending the session clears the queue.
+
+**Undo history** tracks up to 60 changes per session. It supports local moves and renames without replacement or merging, plus files sent to the recycle bin. It checks the file identity, size, modification time and original path before restoring a local item. Permanent deletion cannot be undone.
 
 ### Storage families
 
@@ -78,21 +97,20 @@ and password-based file encryption.
 - Home dashboard with global search, pinned places, recents, categories, and a storage hero
 - Compact floating bottom navigation with an adjacent separate Add/Paste FAB, single paste action, and a More command sheet for tools and settings
 
-### Claymorphism and motion
+### Atlas interface and motion
 
-The app uses cohesive light and dark clay palettes: warm pastel surfaces, large rounded corners,
-layered soft shadows, recessed fields and progress tracks, and tactile press feedback.
+A compact folder toolbar keeps the file list in place when selecting files or using the clipboard. Tap the folder name to change storage. Swipe sideways to switch windows. The adaptive launcher icon includes a monochrome layer for themed launchers.
 
-- **System / Light / Dark / Scheduled** mode with a live preview card and quick toggle
-- Six clay accent families: Lavender, Mint, Sky, Rose, Amber, Ocean
+- **System / Light / Dark / Scheduled** mode with a quick toggle
+- Six accent families: Lavender, Mint, Sky, Rose, Amber, Ocean
 - Material You dynamic accent on Android 12+, with automatic contrast correction
 - True AMOLED dark mode, high-contrast mode, and Flat/Soft/Balanced/Deep shadow depth
 - Theme-aware file and category colours in both modes
 - Export/import of theme settings as portable JSON
-- Shared clay cards, buttons, chips, fields, dialogs, sheets, navigation, and progress bars
+- Shared cards, buttons, chips, fields, dialogs, sheets, navigation, and progress bars
 - Spring-based press and screen transitions with reduced-motion support
 - Accessible contrast, 48dp touch targets, selection semantics, and large-font-safe layouts
-- Row density remains user-configurable; the six legacy themes and accent picker were removed
+- Settings → Layout & motion controls the glass, matte or OLED surface, motion speed and intensity, thumbnail size, type scale, row gap and navigation slots. Choose Custom under File icons to assign images by type. Android 12 and later support backdrop blur.
 
 ### Not implemented yet
 
@@ -111,8 +129,8 @@ The following Solid File Explorer features are deliberately listed rather than c
 Requirements:
 
 - JDK 17 (`JAVA_HOME`)
-- Android SDK with platform 36 and build-tools 36
-- Gradle wrapper included (Gradle 8.14.4, AGP 8.13.2, Kotlin 2.2.0)
+- Android SDK with platform 37.1
+- Gradle wrapper included (Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0)
 
 ```bash
 ./gradlew assembleDebug          # debug APK

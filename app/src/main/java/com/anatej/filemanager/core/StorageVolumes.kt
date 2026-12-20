@@ -19,6 +19,10 @@ data class Volume(
 }
 
 object StorageVolumes {
+    // Display space available now, without counting evictable caches or reserving space.
+    private fun availableBytes(directory: File): Long =
+        runCatching { android.os.StatFs(directory.absolutePath).availableBytes }.getOrDefault(0L)
+
 
     /** Internal storage, SD cards and USB volumes that are currently mounted. */
     fun discover(context: Context): List<Volume> {
@@ -27,7 +31,7 @@ object StorageVolumes {
         add(result, "Internal storage", primary, removable = false)
 
         val manager = context.getSystemService(StorageManager::class.java)
-        runCatching {
+        bestEffort {
             manager.storageVolumes.forEach { volume ->
                 val directory = when {
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> volume.directory
@@ -42,7 +46,7 @@ object StorageVolumes {
         }
 
         // Some OEMs expose additional mounts under /storage without a StorageVolume entry.
-        runCatching {
+        bestEffort {
             File("/storage").listFiles()?.forEach { directory ->
                 if (directory.isDirectory && directory.canRead() &&
                     directory.absolutePath != primary.absolutePath
@@ -65,7 +69,7 @@ object StorageVolumes {
             name = "App storage",
             location = Location.Local(directory.absolutePath),
             totalBytes = directory.totalSpace,
-            freeBytes = directory.usableSpace,
+            freeBytes = availableBytes(directory),
             removable = false,
         )
     }
@@ -81,7 +85,7 @@ object StorageVolumes {
             name = name,
             location = Location.Local(directory.absolutePath),
             totalBytes = directory.totalSpace,
-            freeBytes = directory.usableSpace,
+            freeBytes = availableBytes(directory),
             removable = removable,
         )
     }

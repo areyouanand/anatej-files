@@ -1,5 +1,6 @@
 package com.anatej.filemanager.ui
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -41,7 +42,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -58,14 +60,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -75,7 +75,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -85,7 +84,7 @@ import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.LocalClaySpec
 
 /**
- * A layered clay card: a soft double shadow, a top-light seam and a rounded
+ * A card with a solid fill, a fine border and a rounded
  * pastel body. Touch targets stay at least 48dp when clickable.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -115,15 +114,7 @@ fun ClayCard(
         }
         .clayShadow(shape, elevation ?: spec.shadow)
         .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    if (selected) palette.accent.copy(alpha = 0.20f) else containerColor,
-                    palette.surface,
-                ),
-            ),
-            shape,
-        )
+        .background(if (selected) androidx.compose.ui.graphics.lerp(containerColor, palette.accent, .13f) else containerColor)
         .border(
             if (selected) spec.border * 1.5f else spec.border,
             if (selected) palette.accent.copy(alpha = 0.85f) else palette.outline.copy(alpha = 0.70f),
@@ -144,7 +135,7 @@ fun ClayCard(
     Column(modifier = base.padding(contentPadding), content = content)
 }
 
-/** Primary action button with a clay highlight-to-shadow ramp. */
+/** Primary action button with a solid accent or tonal fill. */
 @Composable
 fun ClayButton(
     text: String,
@@ -161,13 +152,7 @@ fun ClayButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale = rememberClayScale(pressed, 0.96f)
     val contentColor = if (tonal) palette.accentDeep else palette.onAccent
-    val background = if (tonal) {
-        Brush.verticalGradient(listOf(palette.surfaceRaised, palette.surfaceSoft))
-    } else {
-        // Keep the white label on the deeper half of the ramp; bright accent is
-        // reserved for decorative highlights where it carries no small text.
-        Brush.verticalGradient(listOf(palette.accent, palette.accentDeep))
-    }
+    val background = if (tonal) palette.surfaceSoft else palette.accent
 
     Box(
         modifier = modifier
@@ -235,7 +220,7 @@ fun ClayIconButton(
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = MaterialTheme.shapes.medium
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = rememberClayScale(pressed, 0.92f)
@@ -272,12 +257,14 @@ fun ClayIconButton(
 
 /** Floating clay action button with the same accent ramp as [ClayButton]. */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun ClayFab(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onHold: (() -> Unit)? = null,
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
@@ -287,7 +274,7 @@ fun ClayFab(
     val scale = rememberClayScale(pressed, 0.94f)
     Box(
         modifier = modifier
-            .size(62.dp)
+            .size(62.dp).arrive(70, contentDescription)
             .alpha(if (enabled) 1f else 0.45f)
             .graphicsLayer {
                 scaleX = scale
@@ -295,9 +282,10 @@ fun ClayFab(
             }
             .clayShadow(shape, 4.dp)
             .clip(shape)
-            .background(palette.surfaceRaised, shape)
+            .background(palette.accent, shape)
             .border(spec.border, palette.outline.copy(alpha = 0.65f), shape)
-            .clickable(
+            .combinedClickable(
+                onLongClick = onHold,
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 enabled = enabled,
@@ -306,7 +294,7 @@ fun ClayFab(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = palette.accentDeep, modifier = Modifier.size(26.dp))
+        Icon(icon, contentDescription = contentDescription, tint = palette.onAccent, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -332,7 +320,6 @@ fun ClayTextField(
     minLines: Int = 1,
     enabled: Boolean = true,
     readOnly: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val palette = LocalClayPalette.current
@@ -355,26 +342,51 @@ fun ClayTextField(
         maxLines = if (singleLine) 1 else 8,
         textStyle = MaterialTheme.typography.bodyLarge,
         shape = MaterialTheme.shapes.medium,
-        visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = keyboardActions,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = palette.accent,
-            unfocusedBorderColor = palette.outline.copy(alpha = 0.85f),
-            disabledBorderColor = palette.outline.copy(alpha = 0.45f),
-            errorBorderColor = palette.danger,
-            focusedLabelColor = palette.accentDeep,
-            unfocusedLabelColor = palette.textMuted,
-            errorLabelColor = palette.danger,
-            cursorColor = palette.accent,
-            focusedTextColor = palette.textPrimary,
-            unfocusedTextColor = palette.textPrimary,
-            focusedContainerColor = palette.surfaceRaised,
-            unfocusedContainerColor = palette.surface,
-            errorContainerColor = palette.surfaceRaised,
-            focusedPlaceholderColor = palette.textMuted,
-            unfocusedPlaceholderColor = palette.textMuted,
-        ),
+        colors = clayFieldColors(),
+    )
+}
+
+@Composable
+internal fun ClayPasswordField(
+    state: TextFieldState,
+    label: String,
+    placeholder: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+) {
+    androidx.compose.material3.OutlinedSecureTextField(
+        state = state,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        textObfuscationMode = androidx.compose.foundation.text.input.TextObfuscationMode.Hidden,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        shape = MaterialTheme.shapes.medium,
+        colors = clayFieldColors(),
+    )
+}
+
+@Composable
+private fun clayFieldColors(): androidx.compose.material3.TextFieldColors {
+    val palette = LocalClayPalette.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.accent,
+        unfocusedBorderColor = palette.outline.copy(alpha = 0.85f),
+        disabledBorderColor = palette.outline.copy(alpha = 0.45f),
+        errorBorderColor = palette.danger,
+        focusedLabelColor = palette.accentDeep,
+        unfocusedLabelColor = palette.textMuted,
+        errorLabelColor = palette.danger,
+        cursorColor = palette.accent,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedContainerColor = palette.surfaceRaised,
+        unfocusedContainerColor = palette.surface,
+        errorContainerColor = palette.surfaceRaised,
+        focusedPlaceholderColor = palette.textMuted,
+        unfocusedPlaceholderColor = palette.textMuted,
     )
 }
 
@@ -390,13 +402,19 @@ fun ClayChip(
 ) {
     val palette = LocalClayPalette.current
     val spec = LocalClaySpec.current
-    val shape = RoundedCornerShape(50)
+    val shape = MaterialTheme.shapes.medium
+    val active by animateFloatAsState(
+        if (selected) 1f else 0f,
+        if (LocalClayReducedMotion.current) androidx.compose.animation.core.snap() else tween(180),
+        label = "filter",
+    )
     val contentColor = if (selected) palette.onAccent else palette.textPrimary
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (selected) palette.accent else palette.surfaceRaised, shape)
+            .graphicsLayer { translationY = -active * 1.dp.toPx() }
+            .background(androidx.compose.ui.graphics.lerp(palette.surfaceRaised, palette.accent, active), shape)
             .border(
                 width = spec.border,
                 color = if (selected) palette.accentDeep.copy(alpha = 0.55f) else palette.outline,
@@ -411,7 +429,7 @@ fun ClayChip(
             .semantics {
                 stateDescription = if (selected) "Selected" else "Not selected"
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -459,9 +477,12 @@ fun ClayProgressBar(
             .semantics { progressBarRangeInfo = rangeInfo },
     ) {
         if (clamped != null) {
+            val displayed by animateFloatAsState(clamped,
+                if (LocalClayReducedMotion.current) androidx.compose.animation.core.snap() else tween(180),
+                label = "transfer progress")
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(clamped)
+                    .fillMaxWidth(displayed)
                     .fillMaxHeight()
                     .background(
                         Brush.horizontalGradient(
@@ -525,12 +546,12 @@ fun ClayBottomSheet(
     val palette = LocalClayPalette.current
     // A light-tinted scrim washes the dark UI out and reduces contrast instead
     // of dimming the content behind the sheet. Always dim with black.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp),
         containerColor = palette.surfaceRaised,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.50f),
@@ -635,70 +656,15 @@ private fun rememberClayScale(pressed: Boolean, pressedScale: Float): Float {
     return scale
 }
 
-/** Two soft drop shadows plus a top-left light seam. */
 @Composable
-private fun Modifier.clayShadow(
-    shape: Shape,
-    elevation: Dp,
-): Modifier {
-    val dark = LocalClayPalette.current.background.luminance() < 0.5f
-    val shadowColor = if (dark) Color.Black else Color(0xFF2B2333)
-    val nearAlpha = if (dark) 0.38f else 0.11f
-    val farAlpha = if (dark) 0.22f else 0.07f
-    val seamColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.60f)
+private fun Modifier.clayShadow(shape: Shape, elevation: Dp): Modifier {
+    val depth = minOf(elevation, LocalClaySpec.current.shadow)
+    if (depth <= 0.dp) return this
+    val edge = LocalClayPalette.current.outline
     return drawBehind {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val depth = elevation.toPx()
-
-        translate(left = 0f, top = depth * 0.50f) {
-            drawClayFill(outline, shadowColor.copy(alpha = nearAlpha))
+        translate(top = depth.toPx() * .2f) {
+            drawOutline(outline, edge.copy(.58f))
         }
-        translate(left = 0f, top = depth * 0.18f) {
-            drawClayFill(outline, shadowColor.copy(alpha = farAlpha))
-        }
-        translate(left = -1.dp.toPx(), top = -1.dp.toPx()) {
-            drawClayStroke(outline, seamColor, 1.dp.toPx())
-        }
-    }
-}
-
-private fun DrawScope.drawClayFill(outline: Outline, color: Color) {
-    when (outline) {
-        is Outline.Rectangle -> drawRect(
-            color = color,
-            topLeft = outline.rect.topLeft,
-            size = outline.rect.size,
-        )
-
-        is Outline.Rounded -> drawRoundRect(
-            color = color,
-            topLeft = Offset(outline.roundRect.left, outline.roundRect.top),
-            size = Size(outline.roundRect.width, outline.roundRect.height),
-            cornerRadius = outline.roundRect.topLeftCornerRadius,
-        )
-
-        is Outline.Generic -> drawPath(outline.path, color)
-    }
-}
-
-private fun DrawScope.drawClayStroke(outline: Outline, color: Color, width: Float) {
-    val style = Stroke(width = width)
-    when (outline) {
-        is Outline.Rectangle -> drawRect(
-            color = color,
-            topLeft = outline.rect.topLeft,
-            size = outline.rect.size,
-            style = style,
-        )
-
-        is Outline.Rounded -> drawRoundRect(
-            color = color,
-            topLeft = Offset(outline.roundRect.left, outline.roundRect.top),
-            size = Size(outline.roundRect.width, outline.roundRect.height),
-            cornerRadius = outline.roundRect.topLeftCornerRadius,
-            style = style,
-        )
-
-        is Outline.Generic -> drawPath(outline.path, color, style = style)
     }
 }

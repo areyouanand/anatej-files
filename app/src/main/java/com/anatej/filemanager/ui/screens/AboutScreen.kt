@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,8 +101,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 Spacer(Modifier.height(14.dp))
                 Text(
                     "A local-first file manager with tabs, two swipeable windows, archives, a recycle bin, " +
-                        "storage analysis, app backups and a soft, accessible claymorphism " +
-                        "design language.",
+                        "storage analysis, app backups and customizable themes.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -120,7 +119,7 @@ fun AboutScreen(vm: FileManagerViewModel) {
                 AboutBullet("Image, PDF, audio, video and text viewers")
                 AboutBullet("Recycle bin, batch rename and storage analyzer")
                 AboutBullet("SHA-256 checksums and AES-256-GCM file encryption")
-                AboutBullet("Unified claymorphism design with smooth, reduced-motion-aware transitions")
+                AboutBullet("Animated storage and navigation with a reduced-motion option")
                 AboutBullet("No account, no analytics, no ads")
             }
         }

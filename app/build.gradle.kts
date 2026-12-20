@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -15,18 +14,20 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.anatej.filemanager"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.anatej.filemanager"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 5
         versionName = "1.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        resourceConfigurations += listOf("en")
+
     }
 
     signingConfigs {
@@ -63,8 +64,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    androidResources {
+        localeFilters += "en"
     }
 
     buildFeatures {
@@ -100,6 +101,30 @@ android {
     }
 }
 
+// Commons Net 3.13.0 ships two permissive trust managers. FTPSTrustManager is
+// unused. FTPSClient calls one static factory, supplied by our platform adapter.
+// Use this artifact for compilation, tests and packaging alike.
+val commonsNetUpstream = configurations.create("commonsNetUpstream") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val commonsNetClasses = zipTree(commonsNetUpstream.elements.map { it.single().asFile })
+val platformCommonsNet = tasks.register<Zip>("platformCommonsNet") {
+    archiveFileName.set("commons-net-platform.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("platform-libs"))
+    from(commonsNetClasses) {
+        exclude(
+            "org/apache/commons/net/ftp/FTPSTrustManager.class",
+            "org/apache/commons/net/util/TrustManagerUtils.class",
+            "org/apache/commons/net/util/TrustManagerUtils\$TrustManager.class",
+        )
+        // Keep upstream attribution in the APK despite generic META-INF exclusions.
+        filesMatching(listOf("META-INF/LICENSE.txt", "META-INF/NOTICE.txt")) {
+            path = "META-INF/commons-net/$name"
+        }
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -120,7 +145,10 @@ dependencies {
     implementation(libs.junrar)
 
     // Remote storage: FTP/FTPS, SFTP, SMB and WebDAV.
-    implementation(libs.commons.net)
+    commonsNetUpstream(libs.commons.net)
+    // The repackaged JAR does not carry the upstream POM's runtime dependency.
+    implementation(libs.commons.io)
+    implementation(files(platformCommonsNet))
     implementation(libs.sshj)
     implementation(libs.bcprov)
     implementation(libs.slf4j.nop)

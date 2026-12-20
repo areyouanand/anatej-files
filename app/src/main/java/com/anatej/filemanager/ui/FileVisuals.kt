@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.core.ThumbnailLoader
-import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.LocalClaySpec
 
@@ -95,6 +94,17 @@ fun FileGlyph(
     size: Dp = 40.dp,
     showThumbnail: Boolean = true,
 ) {
+    val workspace = com.anatej.filemanager.LocalWorkspace.current
+    val custom = workspace?.takeIf { it.icons == com.anatej.filemanager.IconSet.Custom }?.custom?.get(entry.kind)
+    if (entry.kind == EntryKind.FOLDER) {
+        if (custom != null && workspace.decorations[entry.location.key] == null) {
+            Image(custom, null, Modifier.size(size))
+            return
+        }
+        FolderArt(entry, size)
+        return
+    }
+    val pack = workspace?.icons
     val loader = LocalThumbnailLoader.current
     val palette = LocalClayPalette.current
     val dark = palette.background.luminance() < 0.5f
@@ -111,39 +121,41 @@ fun FileGlyph(
         entry.kind == EntryKind.DOCUMENT && entry.extension == "pdf" -> true
         else -> false
     }
-    val bitmap by produceState<ImageBitmap?>(null, entry.location.key, entry.lastModified, canThumb) {
-        value = if (canThumb) loader?.load(entry, sizePx)?.asImageBitmap() else null
+    val bitmap by produceState<ImageBitmap?>(null, entry.location.key, entry.lastModified, canThumb, sizePx) {
+        value = if (canThumb) loader.load(entry, sizePx)?.asImageBitmap() else null
     }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(8.dp)
     if (bitmap != null) {
         Image(
             bitmap = bitmap!!,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
+            modifier = Modifier.arrive(key = bitmap)
                 .size(size)
                 .then(if (glyphShadow > 0.dp) Modifier.shadow(glyphShadow, shape, ambientColor = shadowAmbient, spotColor = shadowSpot) else Modifier)
                 .clip(shape)
                 .border(1.dp, borderColor, shape),
         )
+    } else if (custom != null) {
+        Image(custom, null, Modifier.size(size))
     } else {
         Box(
             modifier = Modifier
                 .size(size)
                 .then(if (glyphShadow > 0.dp) Modifier.shadow(glyphShadow, shape, ambientColor = shadowAmbient, spotColor = shadowSpot) else Modifier)
                 .clip(shape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(fileTint(entry).copy(alpha = 0.24f), fileTint(entry).copy(alpha = 0.10f)),
-                    ),
-                )
-                .border(1.dp, borderColor, shape),
+                .background(when (pack) {
+                    com.anatej.filemanager.IconSet.Solid -> fileTint(entry)
+                    com.anatej.filemanager.IconSet.Outline -> Color.Transparent
+                    else -> fileTint(entry).copy(.12f)
+                })
+                .border(1.dp, fileTint(entry).copy(.22f), shape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = fileIcon(entry),
                 contentDescription = null,
-                tint = fileTint(entry),
+                tint = if (pack == com.anatej.filemanager.IconSet.Solid) { if (dark) Ink else Color.White } else fileTint(entry),
                 modifier = Modifier.size(size * 0.56f),
             )
         }

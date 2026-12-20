@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
@@ -62,12 +61,7 @@ fun CollectionScreen(vm: FileManagerViewModel) {
             else -> collection.entries.sortedBy { it.name.lowercase() }
         }
     }
-    val columns = when {
-        LocalConfiguration.current.screenWidthDp >= 1000 -> 5
-        LocalConfiguration.current.screenWidthDp >= 840 -> 4
-        LocalConfiguration.current.screenWidthDp >= 600 -> 3
-        else -> 2
-    }
+    val columns = fileGridColumns()
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -81,6 +75,10 @@ fun CollectionScreen(vm: FileManagerViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                 )
+            }
+            if (vm.partialMedia && (collection.recent || collection.kind in setOf(EntryKind.IMAGE, EntryKind.VIDEO))) {
+                ClayIconButton(Icons.Outlined.GridView, "Change selected photos and videos",
+                    com.anatej.filemanager.ui.LocalHostActions.current.chooseMedia, tint = palette.accent)
             }
             ClayChip(
                 label = listOf("Name", "Date", "Size")[sortMode],

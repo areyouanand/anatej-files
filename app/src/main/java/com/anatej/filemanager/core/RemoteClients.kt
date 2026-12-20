@@ -59,6 +59,12 @@ private fun requireProfile(profile: RemoteProfile): RemoteProfile {
 
 // ---------------------------------------------------------------------- FTP
 
+internal fun verifiedFtpsClient(implicit: Boolean): FTPSClient {
+    return FTPSClient("TLS", implicit).apply {
+        setEndpointCheckingEnabled(true)
+    }
+}
+
 class FtpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
 
     private var client: FTPClient? = null
@@ -68,7 +74,7 @@ class FtpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
         val existing = client
         if (existing?.isConnected == true && loggedIn) return
         val ftp: FTPClient = if (profile.type == RemoteType.FTPS) {
-            FTPSClient("TLS", profile.port == 990)
+            verifiedFtpsClient(implicit = profile.port == 990)
         } else {
             FTPClient()
         }
@@ -152,7 +158,7 @@ class FtpRemoteClient(private val profile: RemoteProfile) : RemoteClient {
     }
 
     override fun close() {
-        runCatching {
+        bestEffort {
             client?.logout()
             client?.disconnect()
         }
@@ -295,8 +301,8 @@ class SftpRemoteClient(
     }
 
     override fun close() {
-        runCatching { sftp?.close() }
-        runCatching { ssh?.disconnect() }
+        bestEffort { sftp?.close() }
+        bestEffort { ssh?.disconnect() }
         sftp = null
         ssh = null
     }
@@ -392,7 +398,7 @@ class SmbRemoteClient(private val profile: RemoteProfile) : RemoteClient {
     }
 
     override fun close() {
-        runCatching { context?.close() }
+        bestEffort { context?.close() }
         context = null
     }
 }
@@ -481,8 +487,7 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
         val request = authorization(Request.Builder().url(urlFor(path)).get()).build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("WebDAV GET ${response.code}")
-            response.body?.byteStream()?.use { input -> input.copyTo(output) }
-                ?: error("WebDAV returned an empty body")
+            response.body.byteStream().use { input -> input.copyTo(output) }
         }
     }
 
@@ -562,7 +567,7 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
             if (!response.isSuccessful) {
                 error("WebDAV PROPFIND ${response.code} ${response.message}")
             }
-            val body = response.body?.charStream() ?: error("WebDAV returned no body")
+            val body = response.body.charStream()
             return parseMultiStatus(body.readText())
         }
     }
@@ -572,10 +577,10 @@ class WebDavRemoteClient(private val profile: RemoteProfile) : RemoteClient {
         // hostile PROPFIND response cannot trigger XXE or local-file/network reads.
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
-            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            bestEffort { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            bestEffort { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            bestEffort { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            bestEffort { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
             isXIncludeAware = false
             isExpandEntityReferences = false
         }
@@ -652,7 +657,7 @@ class RemoteManager(private val hostKeys: HostKeyStore) {
                 slot.client.connect()
                 block(slot.client)
             } catch (error: Exception) {
-                runCatching { slot.client.close() }
+                bestEffort { slot.client.close() }
                 synchronized(slots) { slots.remove(profile.id) }
                 throw error
             }
@@ -661,7 +666,7 @@ class RemoteManager(private val hostKeys: HostKeyStore) {
 
     fun disconnect(profileId: String) {
         val slot = synchronized(slots) { slots.remove(profileId) } ?: return
-        runCatching { slot.client.close() }
+        bestEffort { slot.client.close() }
     }
 
     fun disconnectAll() {
@@ -670,7 +675,7 @@ class RemoteManager(private val hostKeys: HostKeyStore) {
             slots.clear()
             values
         }
-        copy.forEach { runCatching { it.client.close() } }
+        copy.forEach { bestEffort { it.client.close() } }
     }
 }
 
@@ -815,7 +820,7 @@ class RemoteRepository(context: android.content.Context) {
 
     private class DeletingInputStream(private val file: File) : FileInputStream(file) {
         override fun close() {
-            runCatching { super.close() }
+            bestEffort { super.close() }
             file.delete()
         }
     }

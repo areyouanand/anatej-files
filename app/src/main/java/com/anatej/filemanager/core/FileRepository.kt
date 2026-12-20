@@ -1,7 +1,7 @@
 package com.anatej.filemanager.core
 
+import androidx.core.net.toUri
 import android.content.Context
-import android.net.Uri
 import android.os.Environment
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
@@ -143,7 +143,7 @@ class FileRepository(private val context: Context) {
     fun openInput(entry: FileEntry): InputStream? = when (val location = entry.location) {
         is Location.Local -> runCatching { FileInputStream(File(location.path)) }.getOrNull()
         is Location.Saf -> entry.documentUri?.let {
-            runCatching { context.contentResolver.openInputStream(Uri.parse(it)) }.getOrNull()
+            runCatching { context.contentResolver.openInputStream(it.toUri()) }.getOrNull()
         }
 
         is Location.Root -> {
@@ -166,7 +166,7 @@ class FileRepository(private val context: Context) {
     fun openOutput(entry: FileEntry): OutputStream? = when (val location = entry.location) {
         is Location.Local -> runCatching { FileOutputStream(File(location.path)) }.getOrNull()
         is Location.Saf -> entry.documentUri?.let {
-            runCatching { context.contentResolver.openOutputStream(Uri.parse(it)) }.getOrNull()
+            runCatching { context.contentResolver.openOutputStream(it.toUri()) }.getOrNull()
         }
 
         is Location.Root -> null
@@ -228,7 +228,7 @@ class FileRepository(private val context: Context) {
         return when (parent) {
         is Location.Local -> {
             val file = File(childPath(parent.path, name))
-            runCatching { file.createNewFile() }.getOrDefault(false)
+            bestEffort { file.createNewFile() }
             if (file.exists()) entryFor(file) else null
         }
 
@@ -309,7 +309,7 @@ class FileRepository(private val context: Context) {
         is Location.Local -> deleteLocal(File(location.path))
         is Location.Root -> RootShell.delete(location.path)
         is Location.Saf -> entry.documentUri?.let {
-            runCatching { DocumentFile.fromSingleUri(context, Uri.parse(it))?.delete() }
+            runCatching { DocumentFile.fromSingleUri(context, it.toUri())?.delete() }
                 .getOrDefault(false)
         } ?: false
 
@@ -344,7 +344,7 @@ class FileRepository(private val context: Context) {
 
             is Location.Saf -> entry.documentUri?.let {
                 runCatching {
-                    DocumentFile.fromSingleUri(context, Uri.parse(it))?.renameTo(newName)
+                    DocumentFile.fromSingleUri(context, it.toUri())?.renameTo(newName)
                 }.getOrDefault(false)
             } ?: false
 
@@ -362,7 +362,7 @@ class FileRepository(private val context: Context) {
         entry.location is Location.Local && destination is Location.Local -> {
             val target = File(destination.path)
             target.parentFile?.mkdirs()
-            File((entry.location as Location.Local).path).renameTo(target)
+            File(entry.location.path).renameTo(target)
         }
 
         else -> false
@@ -380,7 +380,7 @@ class FileRepository(private val context: Context) {
 
     fun resolveSaf(location: Location.Saf): DocumentFile? {
         val tree = runCatching {
-            DocumentFile.fromTreeUri(context, Uri.parse(location.treeUri))
+            DocumentFile.fromTreeUri(context, location.treeUri.toUri())
         }.getOrNull() ?: return null
         if (location.relativePath.isBlank()) return tree
         var current = tree
@@ -393,7 +393,7 @@ class FileRepository(private val context: Context) {
 
     fun safDocument(entry: FileEntry): DocumentFile? =
         entry.documentUri?.let { runCatching {
-            DocumentFile.fromSingleUri(context, Uri.parse(it))
+            DocumentFile.fromSingleUri(context, it.toUri())
         }.getOrNull() }
 
     // ------------------------------------------------------------------ helpers

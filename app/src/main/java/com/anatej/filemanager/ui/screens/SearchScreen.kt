@@ -1,6 +1,8 @@
 package com.anatej.filemanager.ui.screens
 
 import androidx.compose.foundation.background
+import com.anatej.filemanager.ui.SectionLabel
+import com.anatej.filemanager.ui.arrive
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
@@ -41,7 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -99,14 +102,14 @@ fun SearchScreen(vm: FileManagerViewModel) {
     val focus = remember { FocusRequester() }
     val host = LocalHostActions.current
     val root = when (vm.searchScope) {
-        SearchScope.THIS_FOLDER -> (vm.primary.location as? Location.Local)?.path ?: "local storage"
+        SearchScope.THIS_FOLDER -> (vm.currentRoot() as? Location.Local)?.path ?: "local storage"
         SearchScope.INTERNAL_STORAGE -> "Internal storage"
         SearchScope.ALL_VOLUMES -> "All storage volumes"
     }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(query, content) {
-        if (query.isBlank()) return@LaunchedEffect
+        if (query.isBlank()) { vm.clearSearch(); return@LaunchedEffect }
         delay(350)
         vm.search(query, content)
     }
@@ -123,7 +126,7 @@ fun SearchScreen(vm: FileManagerViewModel) {
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f).focusRequester(focus),
-                placeholder = "Search files and folders",
+                placeholder = "Files, apps, tags, tools",
                 leadingIcon = Icons.Outlined.Search,
                 singleLine = true,
                 imeAction = ImeAction.Search,
@@ -139,12 +142,28 @@ fun SearchScreen(vm: FileManagerViewModel) {
         }
 
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(MaterialTheme.shapes.medium).background(SurfaceRaised).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SearchScope.entries.forEach { scope ->
-                SearchToggle(scope.label, scope == vm.searchScope) { vm.updateSearchScope(scope) }
+                val selected = scope == vm.searchScope
+                val label = when (scope) {
+                    SearchScope.THIS_FOLDER -> "Folder"
+                    SearchScope.INTERNAL_STORAGE -> "Internal"
+                    SearchScope.ALL_VOLUMES -> "All volumes"
+                }
+                Box(Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                    .background(if (selected) Gold else Color.Transparent)
+                    .clickable { vm.updateSearchScope(scope) }.heightIn(min = 48.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary)
+                }
+            }
+            IconButton(onClick = { showFilters = true }) {
+                Icon(Icons.Outlined.FilterList, "Filters",
+                    tint = if (vm.searchFilters.active || vm.searchExclude.isNotBlank()) Gold else TextSecondary)
             }
         }
         Row(
@@ -160,13 +179,13 @@ fun SearchScreen(vm: FileManagerViewModel) {
                 if (next) content = true
                 vm.updateSearchArchives(next)
             }
-            SearchToggle("Filters", vm.searchFilters.active || vm.searchExclude.isNotBlank()) { showFilters = true }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Searching $root", color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (query.isNotBlank()) Text(vm.searchResults.size.toString() + " found", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+            if (query.isNotBlank()) Text(vm.searchResults.size.toString() + " files", color = TextMuted, style = MaterialTheme.typography.labelSmall)
         }
 
+        com.anatej.filemanager.ui.Spotlight(vm, query)
         when {
             vm.searchRunning -> LoadingLine(vm.searchProgress.ifBlank { "Searching…" })
             vm.searchError != null -> EmptyState(
@@ -180,8 +199,8 @@ fun SearchScreen(vm: FileManagerViewModel) {
             query.isBlank() -> RecentSearches(vm) { query = it; vm.search(it, content) }
             vm.searchMatches.isEmpty() -> EmptyState(
                 Icons.Outlined.Search,
-                "No matches",
-                if (vm.searchFilters.active) "No files match the current filters. Try removing a filter." else "Nothing matches \"$query\" in this scope.",
+                "No matching files",
+                if (vm.searchFilters.active) "No files match the current filters. Try removing a filter." else "No files match \"$query\" in this scope.",
             )
             else -> SearchResults(vm, vm.searchMatches, query)
         }
@@ -234,9 +253,18 @@ fun SearchScreen(vm: FileManagerViewModel) {
 @Composable
 private fun RecentSearches(vm: FileManagerViewModel, onSearch: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Search this folder, internal storage, or every connected volume.", color = TextSecondary, style = MaterialTheme.typography.bodyMedium) }
+        if (vm.recentKeys.isNotEmpty()) {
+            item { SectionLabel("Recent folders") }
+            items(vm.recentKeys.mapNotNull(Location::fromKey).take(5)) { place ->
+                Row(Modifier.fillMaxWidth().clickable { vm.openLocation(place) }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Folder, null, tint = Gold)
+                    Text(vm.locationTitle(place), Modifier.padding(start = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         if (vm.recentSearches.isNotEmpty()) {
-            item { Text("RECENT SEARCHES", color = TextMuted, style = MaterialTheme.typography.labelSmall) }
+            item { SectionLabel("Recent searches") }
             items(vm.recentSearches) { recent ->
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onSearch(recent) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Search, null, tint = TextMuted, modifier = Modifier.size(18.dp))
@@ -254,12 +282,12 @@ private fun SearchResults(vm: FileManagerViewModel, matches: List<SearchMatch>, 
     val groups = matches.groupBy { it.entry.kind }.toList().sortedBy { it.first.ordinal }
     val reducedMotion = LocalClayReducedMotion.current
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().arrive(),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         groups.forEach { (kind, results) ->
-            item(key = "header-" + kind.name) { Text(kind.label().uppercase(), color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)) }
+            item(key = "header-" + kind.name) { SectionLabel(kind.label(), modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)) }
             items(results, key = { it.entry.location.key }) { match ->
                 Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
                     SearchResultRow(vm, match, query)
@@ -292,9 +320,17 @@ private fun SearchResultRow(vm: FileManagerViewModel, match: SearchMatch, query:
                 Icon(Icons.Outlined.MoreVert, "Actions for " + entry.name, tint = TextMuted)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = SurfaceRaised) {
-                DropdownMenuItem(text = { Text("Copy", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = Gold) }, onClick = { menu = false; vm.setClipboard(listOf(entry), false) })
-                DropdownMenuItem(text = { Text("Cut", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCut, null, tint = Gold) }, onClick = { menu = false; vm.setClipboard(listOf(entry), true) })
-                if (!entry.isDirectory) DropdownMenuItem(text = { Text("Share", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.Share, null, tint = Gold) }, onClick = { menu = false; vm.share(listOf(entry)) })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    IconButton(onClick = { menu = false; vm.setClipboard(listOf(entry), false) }) {
+                        Icon(Icons.Outlined.ContentCopy, "Copy", tint = Gold)
+                    }
+                    IconButton(onClick = { menu = false; vm.setClipboard(listOf(entry), true) }) {
+                        Icon(Icons.Outlined.ContentCut, "Cut", tint = Gold)
+                    }
+                    if (!entry.isDirectory) IconButton(onClick = { menu = false; vm.share(listOf(entry)) }) {
+                        Icon(Icons.Outlined.Share, "Share", tint = Gold)
+                    }
+                }
                 DropdownMenuItem(text = { Text("Copy path", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = Gold) }, onClick = { menu = false; vm.copyPath(entry) })
                 DropdownMenuItem(text = { Text("Properties", color = TextPrimary) }, leadingIcon = { Icon(Icons.Outlined.Info, null, tint = Gold) }, onClick = { menu = false; vm.inspect(entry) })
             }

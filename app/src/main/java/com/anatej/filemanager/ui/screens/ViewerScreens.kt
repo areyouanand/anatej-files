@@ -1,5 +1,8 @@
 package com.anatej.filemanager.ui.screens
 
+import com.anatej.filemanager.core.bestEffort
+import androidx.core.graphics.createBitmap
+import androidx.compose.runtime.mutableFloatStateOf
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
@@ -10,6 +13,7 @@ import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import com.anatej.filemanager.ui.arrive
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -60,6 +64,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -118,9 +124,9 @@ import java.io.File
 // Media viewers keep their canvas dark so photos and video are shown without a
 // tinted backdrop. All text and icons painted directly on that canvas use these
 // explicit light-on-dark values instead of the light clay text tokens.
-private val ViewerDarkCanvas = Color(0xFF0D0C10)
-private val ViewerDarkPanel = Color(0xFF18161E)
-private val ViewerDarkControl = Color(0xFF262330)
+private val ViewerDarkCanvas = Color(0xFF090E1C)
+private val ViewerDarkPanel = Color(0xFF161D39)
+private val ViewerDarkControl = Color(0xFF253153)
 private val ViewerOnDark = Color(0xFFF7F3FB)
 private val ViewerOnDarkMuted = Color(0xFFC5BED0)
 private val ViewerOnDarkFaint = Color(0xFF8F889B)
@@ -219,7 +225,7 @@ private fun ViewerHeader(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).arrive(key = title)) {
                 Text(
                     text = title,
                     color = if (dark) ViewerOnDark else palette.textPrimary,
@@ -630,9 +636,9 @@ private fun ZoomableImage(vm: FileManagerViewModel, entry: FileEntry) {
     val bitmap by produceState<ImageBitmap?>(null, entry.location.key) {
         value = vm.loadImageBitmap(entry)
     }
-    var scale by remember(entry.location.key) { mutableStateOf(1f) }
+    var scale by remember(entry.location.key) { mutableFloatStateOf(1f) }
     var offset by remember(entry.location.key) { mutableStateOf(Offset.Zero) }
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+    val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, 6f)
         offset = if (scale > 1f) offset + panChange else Offset.Zero
     }
@@ -708,7 +714,7 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                             renderer.openPage(index).use { page ->
                                 val width = 1100
                                 val height = (width * page.height.toFloat() / page.width).toInt().coerceAtLeast(1)
-                                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                val bitmap = createBitmap(width, height)
                                 bitmap.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 pages += bitmap.asImageBitmap()
@@ -760,7 +766,7 @@ fun PdfViewerScreen(vm: FileManagerViewModel, entry: FileEntry) {
                     EmptyState(
                         icon = Icons.Outlined.Description,
                         title = "Could not open PDF",
-                        message = pdf.error ?: "The file may be password-protected.",
+                        message = pdf.error,
                     )
                 }
             }
@@ -880,11 +886,11 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
         }.getOrNull()
     }
     DisposableEffect(player) {
-        onDispose { runCatching { player?.release() } }
+        onDispose { bestEffort { player?.release() } }
     }
     LaunchedEffect(player) {
         while (player != null) {
-            if (prepared) runCatching { position = player.currentPosition }
+            if (prepared) bestEffort { position = player.currentPosition }
             delay(400)
         }
     }
@@ -931,13 +937,17 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val range = 0f..duration.toFloat().coerceAtLeast(1f)
+            val slider = remember(uri, duration) {
+                SliderState(position.toFloat().coerceIn(range), 0, range)
+            }
+            SideEffect { slider.value = position.toFloat().coerceIn(range) }
             Slider(
-                value = position.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(1f)),
+                state = slider,
                 onValueChange = { value ->
-                    runCatching { player?.seekTo(value.toInt()) }
+                    bestEffort { player?.seekTo(value.toInt()) }
                     position = value.toInt()
                 },
-                valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 colors = SliderDefaults.colors(
                     thumbColor = palette.accentBright,
@@ -957,7 +967,7 @@ private fun AudioPlayer(uri: Uri, entry: FileEntry) {
                     .align(Alignment.CenterHorizontally)
                     .size(76.dp)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(palette.accentBright, palette.accent)))
+                    .background(palette.accent)
                     .border(1.dp, palette.accentDeep.copy(alpha = 0.45f), CircleShape)
                     .clickable(role = Role.Button) {
                         val media = player ?: return@clickable

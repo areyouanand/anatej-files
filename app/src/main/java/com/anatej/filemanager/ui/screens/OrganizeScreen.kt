@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +51,6 @@ import com.anatej.filemanager.core.ConflictPolicy
 import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.OrganizationAction
 import com.anatej.filemanager.core.OrganizationGroup
-import com.anatej.filemanager.core.OrganizationOptions
 import com.anatej.filemanager.core.builtInOrganizationPresets
 import com.anatej.filemanager.core.OrganizationStrategy
 import com.anatej.filemanager.core.formatBytes
@@ -183,7 +181,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                             Text("Include subfolders", color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge)
                             Text("Recursively scan files inside subfolders", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = options.recursive, onCheckedChange = null)
+                        com.anatej.filemanager.ui.ToggleTrack(checked = options.recursive)
                     }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
@@ -198,7 +196,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                             Text("Preserve folder structure", color = if (options.recursive) palette.textPrimary else palette.textMuted, style = MaterialTheme.typography.bodyLarge)
                             Text("Keep relative subfolders inside each destination group", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = options.preserveStructure && options.recursive, onCheckedChange = null, enabled = options.recursive)
+                        com.anatej.filemanager.ui.ToggleTrack(checked = options.preserveStructure && options.recursive, enabled = options.recursive)
                     }
                 }
             }
@@ -219,7 +217,7 @@ fun OrganizeScreen(vm: FileManagerViewModel) {
                             Text("Include hidden files", color = palette.textPrimary, style = MaterialTheme.typography.bodyLarge)
                             Text("Also organize hidden dotfiles", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(checked = options.includeHidden, onCheckedChange = null)
+                        com.anatej.filemanager.ui.ToggleTrack(checked = options.includeHidden)
                     }
                 }
             }

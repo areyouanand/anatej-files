@@ -1,5 +1,8 @@
 package com.anatej.filemanager.core
 
+import androidx.core.net.toUri
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,7 +59,7 @@ class ThumbnailLoader(private val context: Context) {
             BitmapFactory.decodeFile(localPath, bounds)
         } else {
             entry.documentUri?.let { uri ->
-                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
+                context.contentResolver.openInputStream(uri.toUri())?.use {
                     BitmapFactory.decodeStream(it, null, bounds)
                 }
             }
@@ -71,7 +74,7 @@ class ThumbnailLoader(private val context: Context) {
             BitmapFactory.decodeFile(localPath, options)
         } else {
             entry.documentUri?.let { uri ->
-                context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
+                context.contentResolver.openInputStream(uri.toUri())?.use {
                     BitmapFactory.decodeStream(it, null, options)
                 }
             }
@@ -83,7 +86,7 @@ class ThumbnailLoader(private val context: Context) {
         )
         val targetWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
         val targetHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+        return decoded.scale(targetWidth, targetHeight, filter = true)
             .also { if (it !== decoded) decoded.recycle() }
     }
 
@@ -126,7 +129,7 @@ class ThumbnailLoader(private val context: Context) {
                         val width = sizePx
                         val height = (width * page.height.toFloat() / page.width).toInt()
                             .coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        val bitmap = createBitmap(width, height)
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bitmap
@@ -146,9 +149,9 @@ class ThumbnailLoader(private val context: Context) {
 
 fun Drawable.toBitmap(width: Int, height: Int): Bitmap {
     if (this is BitmapDrawable && bitmap != null) {
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+        return bitmap.scale(width, height, filter = true)
     }
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
     setBounds(0, 0, width, height)
     draw(canvas)

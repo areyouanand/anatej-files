@@ -3,6 +3,8 @@ package com.anatej.filemanager.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,27 +92,29 @@ fun OperationProgressContent(operation: OperationState) {
 }
 
 @Composable
-fun TaskTrayPill(operation: OperationState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TaskTrayPill(operation: OperationState, onClick: () -> Unit, modifier: Modifier = Modifier, paused: Boolean = false) {
     ClayCard(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)) {
-        Box(Modifier.size(38.dp).clip(MaterialTheme.shapes.large).background(Gold.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(if (operation.progress != null) ((operation.progress * 100).toInt()).toString() + "%" else "•••", color = Gold, style = MaterialTheme.typography.labelMedium)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(operation.title, color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(operation.detail, color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (operation.bytesPerSecond > 0L) {
-            Text(formatBytes(operation.bytesPerSecond) + "/s", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(MaterialTheme.shapes.large).background(Gold.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Text(if (operation.progress != null) ((operation.progress * 100).toInt()).toString() + "%" else "•••", color = Gold, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(operation.title, color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (paused) "Paused" else operation.detail, color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (operation.bytesPerSecond > 0L && !paused) {
+                Text(formatBytes(operation.bytesPerSecond) + "/s", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
 
 @Composable
-fun TaskTraySheet(operation: OperationState, onCancel: () -> Unit, onDismiss: () -> Unit) {
+fun TaskTraySheet(vm: com.anatej.filemanager.FileManagerViewModel, operation: OperationState, onCancel: () -> Unit, onDismiss: () -> Unit) {
     ClayBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 26.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp).padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,6 +125,7 @@ fun TaskTraySheet(operation: OperationState, onCancel: () -> Unit, onDismiss: ()
                 IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close task details", tint = TextMuted) }
             }
             OperationProgressContent(operation)
+            TransferControls(vm)
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onCancel, enabled = operation.cancellable) { Text("Cancel operation", color = Gold) }
             }

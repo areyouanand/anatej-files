@@ -5,11 +5,42 @@ import com.anatej.filemanager.core.normalizeRemotePath
 import com.anatej.filemanager.core.remoteChildPath
 import com.anatej.filemanager.core.remoteName
 import com.anatej.filemanager.core.remoteParentPath
+import com.anatej.filemanager.core.verifiedFtpsClient
+import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.X509TrustManager
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemoteModelsTest {
+
+    @Test
+    fun `FTPS rejects an untrusted certificate in both directions`() {
+        val certificate = checkNotNull(javaClass.getResourceAsStream("/untrusted-ftps.pem")).use {
+            CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
+        }
+        certificate.checkValidity()
+        val chain = arrayOf(certificate)
+        for (implicit in listOf(false, true)) {
+            val manager = verifiedFtpsClient(implicit).trustManager as X509TrustManager
+            assertThrows(CertificateException::class.java) { manager.checkClientTrusted(chain, "EC") }
+            assertThrows(CertificateException::class.java) { manager.checkServerTrusted(chain, "ECDHE_ECDSA") }
+        }
+    }
+
+    @Test
+    fun `explicit and implicit FTPS verify hostnames and use trusted issuers`() {
+        for (implicit in listOf(false, true)) {
+            val client = verifiedFtpsClient(implicit)
+            assertTrue(client.isEndpointCheckingEnabled)
+            val manager = client.trustManager as X509TrustManager
+            assertTrue(manager.acceptedIssuers.isNotEmpty())
+        }
+    }
 
     @Test
     fun `remote paths are normalised`() {

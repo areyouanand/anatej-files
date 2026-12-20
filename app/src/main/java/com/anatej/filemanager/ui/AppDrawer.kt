@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
@@ -43,17 +42,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.BuildConfig
 import com.anatej.filemanager.FileManagerViewModel
+import com.anatej.filemanager.Shortcut
 import com.anatej.filemanager.core.Location
 import com.anatej.filemanager.core.formatBytes
 import androidx.compose.ui.graphics.luminance
 import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
-import com.anatej.filemanager.ui.theme.OutlineSoft
-import com.anatej.filemanager.ui.theme.Surface
 import com.anatej.filemanager.ui.theme.SurfaceRaised
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
-import com.anatej.filemanager.ui.theme.TextSecondary
 
 @Composable
 fun AppDrawer(
@@ -67,7 +64,7 @@ fun AppDrawer(
     ModalDrawerSheet(
         drawerContainerColor = SurfaceRaised,
         drawerContentColor = TextPrimary,
-        drawerShape = RoundedCornerShape(topEnd = 36.dp, bottomEnd = 36.dp),
+        drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
         modifier = Modifier.fillMaxHeight(),
     ) {
         Column(
@@ -80,19 +77,13 @@ fun AppDrawer(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Wordmark()
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Your files, thoughtfully organized",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
             Spacer(Modifier.height(10.dp))
             if (volume != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.medium)
-                        .background(SurfaceRaised.copy(alpha = 0.65f))
+                        .background(Gold.copy(alpha = 0.09f))
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -109,6 +100,11 @@ fun AppDrawer(
                 }
             }
             Spacer(Modifier.height(6.dp))
+
+            DrawerItem(Shortcut.Home.icon(), "Home", { vm.onHome(); onClose() }, onClose)
+            DrawerItem(Shortcut.Files.icon(), "Files", { vm.onBrowser(); onClose() }, onClose)
+            DrawerItem(Shortcut.Search.icon(), "Search", { vm.openSearch(); onClose() }, onClose)
+            DrawerItem(Shortcut.Transfers.icon(), "Operations", { vm.onOperations(); onClose() }, onClose)
 
             // The primary volume is already shown in the summary card above.
             // List only additional volumes here so its name is not repeated.

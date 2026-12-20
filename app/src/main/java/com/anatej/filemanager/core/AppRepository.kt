@@ -1,11 +1,11 @@
 package com.anatej.filemanager.core
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
 import android.provider.Settings
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
@@ -82,15 +82,15 @@ class AppRepository(private val context: Context) {
         context.packageManager.getLaunchIntentForPackage(app.packageName)
 
     fun uninstallIntent(app: AppEntry): Intent =
-        Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
+        Intent(Intent.ACTION_DELETE, "package:${app.packageName}".toUri())
 
     fun infoIntent(app: AppEntry): Intent =
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${app.packageName}".toUri())
 
     fun installIntent(apk: File): Intent =
         Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(
-                Uri.parse("file://${apk.absolutePath}"),
+                "file://${apk.absolutePath}".toUri(),
                 "application/vnd.android.package-archive",
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

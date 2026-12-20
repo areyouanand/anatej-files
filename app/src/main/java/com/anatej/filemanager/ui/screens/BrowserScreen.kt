@@ -2,26 +2,37 @@
 
 package com.anatej.filemanager.ui.screens
 
-import android.widget.Toast
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.ExpandMore
+import com.anatej.filemanager.ui.arrive
+import com.anatej.filemanager.ui.Ink
+import com.anatej.filemanager.ui.Signal
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.TransformOrigin
+import com.anatej.filemanager.LocalWorkspace
+import com.anatej.filemanager.ui.dockFinish
+import com.anatej.filemanager.ui.folderEntrance
+import com.anatej.filemanager.ui.browseGestures
+import com.anatej.filemanager.ui.folderBackPreview
+import com.anatej.filemanager.ui.FolderTrail
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,11 +56,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BookmarkAdd
@@ -76,7 +86,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Storage
@@ -87,16 +96,13 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -107,7 +113,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -118,16 +123,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -136,11 +138,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.anatej.filemanager.core.FileEntry
 import com.anatej.filemanager.BrowserBarAction
 import com.anatej.filemanager.FileManagerViewModel
-import com.anatej.filemanager.PaneState
 import com.anatej.filemanager.core.ConflictPolicy
 import com.anatej.filemanager.core.EntryKind
 import com.anatej.filemanager.core.Location
@@ -148,25 +148,21 @@ import com.anatej.filemanager.core.RowDensity
 import com.anatej.filemanager.core.SortMode
 import com.anatej.filemanager.core.SortSpec
 import com.anatej.filemanager.core.formatBytes
-import com.anatej.filemanager.ui.AnatejCard
-import com.anatej.filemanager.ui.AnatejConfirmDialog
 import com.anatej.filemanager.ui.AnatejInputDialog
 import com.anatej.filemanager.ui.ClayBottomSheet
 import com.anatej.filemanager.ui.ClayCard
 import com.anatej.filemanager.ui.ClayFab
-import com.anatej.filemanager.ui.ClayProgressBar
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
-import com.anatej.filemanager.ui.ClayChip
-import com.anatej.filemanager.ui.ClayIconButton
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.FileGlyph
 import com.anatej.filemanager.ui.SectionLabel
 import com.anatej.filemanager.ui.formatShortDate
 import com.anatej.filemanager.ui.theme.Gold
-import com.anatej.filemanager.ui.theme.Ink
-import com.anatej.filemanager.ui.theme.LocalClayPalette
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Rose
@@ -184,6 +180,8 @@ private data class DeleteTarget(val entries: List<FileEntry>, val forever: Boole
 private data class ConflictRequest(val secondaryPane: Boolean, val names: List<String>, val canMerge: Boolean)
 
 private class FileHandlers(
+    val preview: (FileEntry) -> Unit,
+    val decorate: (FileEntry) -> Unit,
     val open: (FileEntry) -> Unit,
     val openWith: (FileEntry) -> Unit,
     val share: (FileEntry) -> Unit,
@@ -204,6 +202,14 @@ private class FileHandlers(
 @Composable
 fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var quick by remember { mutableStateOf<FileEntry?>(null) }
+    var customize by remember { mutableStateOf<FileEntry?>(null) }
+    var stack by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf(false) }
+    quick?.let { com.anatej.filemanager.ui.QuickLook(vm, it) { quick = null } }
+    customize?.let { com.anatej.filemanager.ui.CustomizeFolder(it, vm.workspace) { customize = null } }
+    if (stack) com.anatej.filemanager.ui.ClipboardStack(vm) { stack = false }
+    if (undo) com.anatej.filemanager.ui.UndoHistory(vm) { undo = false }
     var showSheet by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
@@ -249,11 +255,15 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 showSheet = true
             }
             BrowserBarAction.PASTE -> requestPaste(targetSecondary)
+            BrowserBarAction.FILE -> { newFileSecondary = targetSecondary; showNewFile = true }
+            BrowserBarAction.FOLDER -> { newFolderSecondary = targetSecondary; showNewFolder = true }
         }
     }
 
     val handlers = remember(vm) {
         FileHandlers(
+            preview = { quick = it },
+            decorate = { customize = it },
             open = { entry ->
                 if (entry.isDirectory) vm.openLocation(entry.location) else vm.openEntry(entry)
             },
@@ -274,6 +284,8 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     }
     val secondaryHandlers = remember(vm) {
         FileHandlers(
+            preview = { quick = it },
+            decorate = { customize = it },
             open = { entry ->
                 if (entry.isDirectory) vm.openLocation(entry.location, secondaryPane = true) else vm.openEntry(entry)
             },
@@ -295,8 +307,7 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
 
     val activeSecondary = vm.activePaneSecondary
     val activePane = if (activeSecondary) vm.secondary else vm.primary
-    val topBarTitle = "Window " + (if (activeSecondary) 2 else 1)
-    val topBarSubtitle = "Swipe left or right to switch windows"
+    val reduceTransitions = LocalClayReducedMotion.current
 
     val selectionSecondary = activeSecondary
     val selectionPane = activePane
@@ -337,8 +348,10 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
             }
         } else {
             BrowserTopBar(
-                title = topBarTitle,
-                subtitle = topBarSubtitle,
+                secondary = activeSecondary,
+                vm = vm,
+                grid = vm.gridFor(activePane.location),
+                onGrid = { vm.folderGrid(!vm.gridFor(activePane.location)) },
                 onMenu = onOpenDrawer,
                 onMore = { showOverflow = true },
             ) {
@@ -356,7 +369,9 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                         showOverflow = false
                     },
                     onNewTab = { vm.addTab(); showOverflow = false },
-                    onRefresh = { vm.refreshPane(); showOverflow = false },
+                    onRefresh = { vm.refreshPane(activeSecondary); showOverflow = false },
+                    onStack = { showOverflow = false; stack = true },
+                    onUndo = { showOverflow = false; undo = true },
                     onSort = { showOverflow = false; showSort = true },
                     onFilter = { showOverflow = false; filterMenu = true },
                     onSelectAll = {
@@ -368,10 +383,10 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                     onOrganize = { vm.openOrganizer(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
                     onCleanup = { vm.openCleanup(vm.pane(vm.activePaneSecondary).location); showOverflow = false },
                     onHidden = { vm.updateShowHidden(!vm.showHidden); showOverflow = false },
-                    onGrid = { vm.updateGridMode(!vm.gridMode); showOverflow = false },
+                    onGrid = { vm.folderGrid(!vm.gridFor(activePane.location)); showOverflow = false },
                     onSettings = { vm.onSettings(); showOverflow = false },
                     hidden = vm.showHidden,
-                    grid = vm.gridMode,
+                    grid = vm.gridFor(activePane.location),
                 )
                 FilterMenu(
                     expanded = filterMenu,
@@ -385,8 +400,14 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 SortMenu(
                     expanded = showSort,
                     onDismiss = { showSort = false },
-                    sort = vm.sortSpec,
+                    sort = vm.sortFor(activePane.location),
                     onSort = vm::setSort,
+                    onReset = {
+                        activePane.location?.let(vm.workspace::resetView)
+                        vm.refreshPane(activeSecondary)
+                        if (vm.pane(!activeSecondary).location == activePane.location) vm.refreshPane(!activeSecondary)
+                        showSort = false
+                    },
                 )
             }
         }
@@ -401,21 +422,8 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                 labelFor = vm::locationTitle,
             )
         }
-        if (vm.clipboard != null) {
-            ClipboardBar(
-                count = vm.clipboard!!.entries.size,
-                move = vm.clipboard!!.move,
-                onClear = vm::clearClipboard,
-            )
-        }
 
-        val configuration = LocalConfiguration.current
-        val columns = when {
-            configuration.screenWidthDp >= 1000 -> 5
-            configuration.screenWidthDp >= 840 -> 4
-            configuration.screenWidthDp >= 600 -> 3
-            else -> 2
-        }
+        val columns = fileGridColumns()
         val pagerState = rememberPagerState(
             initialPage = if (vm.activePaneSecondary) 1 else 0,
             pageCount = { 2 },
@@ -425,13 +433,17 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         }
         LaunchedEffect(activeSecondary) {
             val target = if (activeSecondary) 1 else 0
-            if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
+            if (pagerState.currentPage != target) {
+                if (reduceTransitions) pagerState.scrollToPage(target) else pagerState.animateScrollToPage(target)
+            }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val preview = Modifier.folderBackPreview(vm, activePane.location, activeSecondary, activePane.selection.isEmpty() && !dragDropActive)
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !dragDropActive,
+                modifier = Modifier.fillMaxSize().then(preview),
                 beyondViewportPageCount = 1,
             ) { page ->
                 val pageSecondary = page == 1
@@ -439,7 +451,6 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
                     vm = vm,
                     secondary = pageSecondary,
                     handlers = if (pageSecondary) secondaryHandlers else handlers,
-                    showHeader = true,
                     filterKind = filterKind,
                     gridColumns = columns,
                     onNewFolder = { newFolderSecondary = pageSecondary; showNewFolder = true },
@@ -526,25 +537,13 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
         )
     }
     deleteTarget?.let { target ->
-        val entries = target.entries
-        val forever = target.forever
-        val message = if (forever) {
-            "Permanently delete ${entries.size} item(s)? This cannot be undone."
-        } else if (vm.recycleBin()) {
-            "Move ${entries.size} item(s) to the recycle bin?"
-        } else {
-            "Delete ${entries.size} item(s)? The recycle bin is off."
-        }
-        AnatejConfirmDialog(
-            title = if (forever) "Delete permanently" else "Delete",
-            message = message,
-            confirmLabel = if (forever) "Delete forever" else "Delete",
-            destructive = true,
-            onConfirm = {
-                vm.delete(entries, perpetuallySafe(forever), secondaryPane = target.secondaryPane)
-                deleteTarget = null
-            },
+        DeleteFilesDialog(
+            count = target.entries.size,
+            allowTrash = vm.recycleBin() && !target.forever,
             onDismiss = { deleteTarget = null },
+            onConfirm = { permanent ->
+                vm.delete(target.entries, permanently = permanent, secondaryPane = target.secondaryPane)
+            },
         )
     }
     passwordTarget?.let { entry ->
@@ -658,46 +657,158 @@ fun BrowserScreen(vm: FileManagerViewModel, onOpenDrawer: () -> Unit) {
     }
 }
 
-private fun perpetuallySafe(requested: Boolean): Boolean = requested
+@Composable
+internal fun DeleteFilesDialog(
+    count: Int,
+    allowTrash: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (Boolean) -> Unit,
+) {
+    var skipTrash by remember(allowTrash) { mutableStateOf(false) }
+    val permanent = !allowTrash || skipTrash
+    val items = if (count == 1) "1 item" else "$count items"
+    com.anatej.filemanager.ui.ClayDialog(
+        title = if (permanent) "Delete $items forever?" else "Move $items to the recycle bin?",
+        message = if (permanent) "This cannot be undone." else "You can restore deleted items from the recycle bin.",
+        confirmLabel = if (permanent) "Delete forever" else "Move to bin",
+        dismissLabel = "Cancel",
+        destructive = permanent,
+        onConfirm = { onConfirm(permanent) },
+        onDismissRequest = onDismiss,
+    ) {
+        if (allowTrash) {
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .toggleable(skipTrash, role = Role.Switch) { skipTrash = it }.heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Skip recycle bin", Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
+                com.anatej.filemanager.ui.ToggleTrack(skipTrash)
+            }
+        }
+    }
+}
 
 @Composable
 private fun BrowserTopBar(
-    title: String,
-    subtitle: String,
+    secondary: Boolean,
+    vm: FileManagerViewModel,
+    grid: Boolean,
+    onGrid: () -> Unit,
     onMenu: () -> Unit,
     onMore: () -> Unit,
     menuContent: @Composable () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
+            .clip(MaterialTheme.shapes.large).dockFinish().padding(vertical = 4.dp)
+            .heightIn(min = maxOf(48.dp, 40.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onMenu) {
-            Icon(Icons.Outlined.Menu, contentDescription = "Menu", tint = TextSecondary)
+            Icon(Icons.Outlined.Menu, "Menu", tint = Color.White)
         }
-        Column(Modifier.weight(1f)) {
-            if (title.isNotBlank()) {
-                Text(
-                    title,
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        val clip = vm.clipboard
+        val location = vm.pane(secondary).location
+        var showPlaces by remember(secondary) { mutableStateOf(false) }
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                .clickable(onClickLabel = "Change storage") { showPlaces = true },
+                verticalArrangement = Arrangement.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(location?.let(vm::locationTitle) ?: "Files", color = Color.White,
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Outlined.ExpandMore, null, tint = Signal, modifier = Modifier.size(18.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (clip != null) {
+                        Icon(if (clip.move) Icons.Outlined.ContentCut else Icons.Outlined.ContentCopy,
+                            if (clip.move) "Cut" else "Copy", tint = Signal, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    if (clip == null) FolderTrail(vm, location, secondary)
+                    else Text(if (clip.entries.size == 1) clip.entries.first().name else "${clip.entries.size} items",
+                        color = Signal, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            if (subtitle.isNotBlank()) {
-                Text(
-                    subtitle,
-                    color = TextMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            DropdownMenu(
+                expanded = showPlaces,
+                onDismissRequest = { showPlaces = false },
+                containerColor = SurfaceRaised,
+            ) {
+                val recent = vm.recentKeys.mapNotNull { Location.fromKey(it) }.filter { it != location }.take(5)
+                if (recent.isNotEmpty()) {
+                    Text("Recent folders", color = TextMuted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                    recent.forEach { place ->
+                        MenuItem(Icons.Outlined.History, vm.locationTitle(place), {
+                            showPlaces = false
+                            vm.openLocation(place, secondaryPane = secondary)
+                        })
+                    }
+                    ThinMenuDivider()
+                }
+                Text("Storage", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                vm.volumes.forEach { volume ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                                Text(formatBytes(volume.freeBytes) + " free", color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.Storage, null, tint = Gold) },
+                        onClick = {
+                            showPlaces = false
+                            vm.openLocation(volume.location, secondaryPane = secondary)
+                        },
+                    )
+                }
+                if (vm.bookmarks.isNotEmpty()) {
+                    ThinMenuDivider()
+                    Text("Bookmarks", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                    vm.bookmarks.forEach { bookmark ->
+                        DropdownMenuItem(
+                            text = { Text(bookmark.label, color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null, tint = Gold) },
+                            onClick = {
+                                showPlaces = false
+                                Location.fromKey(bookmark.key)?.let { vm.openLocation(it, secondaryPane = secondary) }
+                            },
+                        )
+                    }
+                }
+                if (vm.cloudFolders.isNotEmpty()) {
+                    ThinMenuDivider()
+                    vm.cloudFolders.forEach { cloud ->
+                        DropdownMenuItem(
+                            text = { Text(cloud.label, color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
+                            onClick = {
+                                showPlaces = false
+                                vm.openLocation(Location.Saf(cloud.treeUri, cloud.label), secondaryPane = secondary)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        IconButton(onClick = { vm.navigateUp(secondaryPane = secondary) }) {
+            Icon(Icons.Outlined.ArrowUpward, "Up", tint = Color.White)
+        }
+        if (clip != null) {
+            IconButton(onClick = vm::clearClipboard) {
+                Icon(Icons.Outlined.Close, "Clear clipboard", tint = Signal)
+            }
+        } else {
+            IconButton(onClick = onGrid) {
+                Icon(if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                    if (grid) "List view" else "Grid view", tint = Color.White)
             }
         }
         Box {
             IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
+                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = Color.White)
             }
             menuContent()
         }
@@ -716,48 +827,29 @@ private fun SelectionTopBar(
     menuContent: @Composable () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .background(SurfaceRaised)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
+            .clip(MaterialTheme.shapes.large).dockFinish().padding(vertical = 4.dp)
+            .heightIn(min = maxOf(48.dp, 40.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear selection", tint = TextPrimary)
-        }
-        Text(
-            "$count selected",
-            color = TextPrimary,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f),
-        )
-        if (LocalConfiguration.current.screenWidthDp >= 600) {
-            TextButton(onClick = onSelectAll) {
-                Icon(Icons.Outlined.SelectAll, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Select all", color = Gold, style = MaterialTheme.typography.labelLarge)
-            }
-        } else {
-            IconButton(onClick = onSelectAll) {
-                Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold)
-            }
-        }
-        IconButton(onClick = onCopy) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary)
-        }
-        IconButton(onClick = onCut) {
-            Icon(Icons.Outlined.ContentCut, contentDescription = "Cut", tint = TextSecondary)
-        }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Rose)
-        }
+        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Clear selection", tint = Color.White) }
+        Text("$count", color = Signal, style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        IconButton(onClick = onSelectAll) { Icon(Icons.Outlined.SelectAll, "Select all", tint = Color.White) }
+        TransferShortcut(Icons.Outlined.ContentCopy, "Copy", onCopy)
+        TransferShortcut(Icons.Outlined.ContentCut, "Cut", onCut)
+        IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete", tint = Color(0xFFFFA7B6)) }
         Box {
-            IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = TextSecondary)
-            }
+            IconButton(onClick = onMore) { Icon(Icons.Outlined.MoreVert, "More", tint = Color.White) }
             menuContent()
         }
+    }
+}
+
+@Composable
+private fun TransferShortcut(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(icon, label, tint = Signal, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -807,6 +899,8 @@ private fun BrowserOverflowMenu(
     onNewFile: () -> Unit,
     onNewTab: () -> Unit,
     onRefresh: () -> Unit,
+    onStack: () -> Unit,
+    onUndo: () -> Unit,
     onSort: () -> Unit,
     onFilter: () -> Unit,
     onSelectAll: () -> Unit,
@@ -828,6 +922,8 @@ private fun BrowserOverflowMenu(
     ) {
         MenuItem(Icons.Outlined.CreateNewFolder, "New folder", onClick = onNewFolder)
         MenuItem(Icons.AutoMirrored.Outlined.NoteAdd, "New file", onClick = onNewFile)
+        MenuItem(Icons.Outlined.ContentPaste, "Clipboard", onStack)
+        MenuItem(Icons.Outlined.History, "Undo history", onUndo)
         MenuItem(Icons.Outlined.Add, "New tab", onNewTab)
         MenuItem(Icons.Outlined.Refresh, "Refresh", onRefresh)
         MenuItem(Icons.AutoMirrored.Outlined.Sort, "Sort files…", onSort)
@@ -897,6 +993,7 @@ private fun SortMenu(
     onDismiss: () -> Unit,
     sort: SortSpec,
     onSort: (SortSpec) -> Unit,
+    onReset: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -931,8 +1028,8 @@ private fun SortMenu(
             trailingIcon = { if (sort.foldersFirst) Icon(Icons.Outlined.Check, null, tint = Gold) },
         )
         DropdownMenuItem(
-            text = { Text("Close", color = Gold) },
-            onClick = onDismiss,
+            text = { Text("Reset folder layout", color = Gold) },
+            onClick = onReset,
         )
     }
 }
@@ -1017,134 +1114,6 @@ private fun TabStrip(
     }
 }
 
-@Composable
-private fun BreadcrumbBar(
-    crumbs: List<Pair<String, String>>,
-    onOpen: (String) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        crumbs.forEachIndexed { index, (token, label) ->
-            if (index > 0) {
-                Text("/", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 2.dp))
-            }
-            Text(
-                label,
-                color = if (index == crumbs.lastIndex) Gold else TextSecondary,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .combinedClickable(
-                        onClick = { onOpen(token) },
-                        onLongClick = {},
-                    )
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = TextMuted, modifier = Modifier.size(14.dp))
-        }
-    }
-}
-
-@Composable
-private fun ClipboardBar(
-    count: Int,
-    move: Boolean,
-    onClear: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(Gold.copy(alpha = 0.10f))
-            .border(1.dp, Gold.copy(alpha = 0.35f), MaterialTheme.shapes.small)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (move) Icons.Outlined.ContentCut else Icons.Outlined.ContentCopy,
-            contentDescription = null,
-            tint = Gold,
-            modifier = Modifier.size(15.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "$count item(s) ready to ${if (move) "move" else "copy"}",
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear clipboard", tint = TextMuted, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun InlineSelectionBar(
-    vm: FileManagerViewModel,
-    secondary: Boolean,
-    pane: PaneState,
-) {
-    var confirmDelete by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 3.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(Gold.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "${pane.selection.size}",
-            color = Gold,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = { vm.selectAll(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.SelectAll, contentDescription = "Select all", tint = Gold, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.copySelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = TextSecondary, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.cutSelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.ContentCut, contentDescription = "Cut", tint = TextSecondary, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Rose, modifier = Modifier.size(16.dp))
-        }
-        IconButton(onClick = { vm.clearSelection(secondary) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = "Clear", tint = TextMuted, modifier = Modifier.size(16.dp))
-        }
-    }
-    if (confirmDelete) {
-        AnatejConfirmDialog(
-            title = "Delete",
-            message = if (vm.recycleBin()) {
-                "Move ${pane.selection.size} item(s) to the recycle bin?"
-            } else {
-                "Delete ${pane.selection.size} item(s)? The recycle bin is off."
-            },
-            confirmLabel = "Delete",
-            destructive = true,
-            onConfirm = { vm.delete(pane.selectedEntries, perpetuallySafe(false), secondaryPane = secondary) },
-            onDismiss = { confirmDelete = false },
-        )
-    }
-}
-
 private fun Modifier.listDragSelect(
     vm: FileManagerViewModel,
     secondary: Boolean,
@@ -1204,7 +1173,7 @@ private fun Modifier.selectionDrag(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                if (!change.pressed) return@withTimeoutOrNull false
+                if (!change.pressed || change.isConsumed || event.changes.size > 1) return@withTimeoutOrNull false
                 if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                     return@withTimeoutOrNull false
                 }
@@ -1265,7 +1234,7 @@ private fun Modifier.selectionDrag(
                 onDragActive(true)
                 dragEntries = vm.pane(secondary).selectedEntries
                 onDragPosition(dragEntries, down.position)
-                onDragStatus("Drag onto a folder, then release to choose Move or Copy")
+                onDragStatus(null)
                 continue
             }
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -1283,7 +1252,8 @@ private fun Modifier.selectionDrag(
             }
             if (dragging) {
                 onDragPosition(dragEntries, change.position)
-                val opposite = if (secondary) change.position.x < 0f else change.position.x > size.width.toFloat()
+                val edge = 32.dp.toPx()
+                val opposite = if (secondary) change.position.x < edge else change.position.x > size.width - edge
                 val sourceKey = vm.pane(secondary).location?.key
                 val draggedKeys = dragEntries.map { it.location.key }.toSet()
                 val folderOver = if (!opposite) {
@@ -1294,10 +1264,10 @@ private fun Modifier.selectionDrag(
                 val target = if (opposite) vm.pane(!secondary).location else folderOver?.location
                 if (target != null && target.key != sourceKey) {
                     lastTarget = target
-                    onDragStatus("Release over " + vm.locationTitle(target) + " to choose Move or Copy")
+                    onDragStatus("→ " + vm.locationTitle(target))
                 } else {
                     lastTarget = null
-                    onDragStatus("Drag onto a folder, then release to choose Move or Copy")
+                    onDragStatus(null)
                 }
                 continue
             }
@@ -1341,6 +1311,8 @@ private fun entryAtGridOffset(
 
 @Composable
 private fun Modifier.holdRipple(active: Boolean): Modifier {
+    if (LocalClayReducedMotion.current) return this
+    val holdColor = Gold
     val progress = remember { Animatable(0f) }
     LaunchedEffect(active) {
         if (active) {
@@ -1356,33 +1328,31 @@ private fun Modifier.holdRipple(active: Boolean): Modifier {
         if (p > 0f) {
             val maxRadius = maxOf(size.width, size.height) * 0.72f
             drawCircle(
-                color = HoldGold.copy(alpha = 0.30f * (1f - p)),
+                color = holdColor.copy(alpha = 0.30f * (1f - p)),
                 radius = maxRadius * p,
                 style = Stroke(width = 3.dp.toPx()),
             )
             drawCircle(
-                color = HoldGold.copy(alpha = 0.12f * (1f - p)),
+                color = holdColor.copy(alpha = 0.12f * (1f - p)),
                 radius = maxRadius * p * 0.65f,
             )
         }
     }
 }
 
-private val HoldGold = Color(0xFFD9A441)
 
 @Composable
 private fun PaneView(
     vm: FileManagerViewModel,
     secondary: Boolean,
     handlers: FileHandlers,
-    showHeader: Boolean,
     filterKind: EntryKind?,
     gridColumns: Int,
     onNewFolder: () -> Unit,
     onNewFile: () -> Unit,
+    modifier: Modifier = Modifier,
     onDragActive: (Boolean) -> Unit = {},
     cancelDragRequested: () -> Boolean = { false },
-    modifier: Modifier = Modifier,
 ) {
     val pane = vm.pane(secondary)
     val haptics = LocalHapticFeedback.current
@@ -1390,104 +1360,69 @@ private fun PaneView(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val hapticLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-    var showPlaces by remember { mutableStateOf(false) }
     var holdTargetKey by remember { mutableStateOf<String?>(null) }
     var dragStatus by remember { mutableStateOf<String?>(null) }
     var dragGhostEntries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
     var dragGhostPosition by remember { mutableStateOf<Offset?>(null) }
     var listOrigin by remember { mutableStateOf(Offset.Zero) }
     var pendingDrop by remember { mutableStateOf<Pair<List<FileEntry>, Location>?>(null) }
-    val context = LocalContext.current
     LaunchedEffect(dragStatus) {
-        dragStatus?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        if (dragStatus != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     val dragActionLabel = if (vm.dragDropMove) "Move" else "Copy"
     val visibleEntries = pane.entries.filter { filterKind == null || it.kind == filterKind }
-    val useGrid = vm.gridMode
-    Column(modifier) {
-        if (showHeader) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        pane.location?.let(vm::locationTitle) ?: "—",
-                        color = Gold,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        pane.location?.let(vm::locationSubtitle) ?: "",
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box {
-                    IconButton(onClick = { showPlaces = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Storage, contentDescription = "Change storage for this pane", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                    }
-                    DropdownMenu(
-                        expanded = showPlaces,
-                        onDismissRequest = { showPlaces = false },
-                        containerColor = SurfaceRaised,
-                    ) {
-                        Text("Storage", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                        vm.volumes.forEach { volume ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(volume.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                                        Text(formatBytes(volume.freeBytes) + " free", color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Storage, null, tint = Gold) },
-                                onClick = {
-                                    showPlaces = false
-                                    vm.openLocation(volume.location, secondaryPane = secondary)
-                                },
-                            )
-                        }
-                        if (vm.bookmarks.isNotEmpty()) {
-                            ThinMenuDivider()
-                            Text("Bookmarks", color = TextMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-                            vm.bookmarks.forEach { bookmark ->
-                                DropdownMenuItem(
-                                    text = { Text(bookmark.label, color = TextPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null, tint = Gold) },
-                                    onClick = {
-                                        showPlaces = false
-                                        Location.fromKey(bookmark.key)?.let { vm.openLocation(it, secondaryPane = secondary) }
-                                    },
-                                )
-                            }
-                        }
-                        if (vm.cloudFolders.isNotEmpty()) {
-                            ThinMenuDivider()
-                            vm.cloudFolders.forEach { cloud ->
-                                DropdownMenuItem(
-                                    text = { Text(cloud.label, color = TextPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.Cloud, null, tint = Gold) },
-                                    onClick = {
-                                        showPlaces = false
-                                        vm.openLocation(Location.Saf(cloud.treeUri, cloud.label), secondaryPane = secondary)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                IconButton(onClick = { vm.navigateUp(secondaryPane = secondary) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up", tint = TextMuted, modifier = Modifier.size(18.dp))
-                }
+    val useGrid = vm.gridFor(pane.location)
+    var opening by remember { mutableStateOf<Pair<Location, TransformOrigin>?>(null) }
+    val origin = opening?.takeIf { it.first == pane.location }?.second
+    val anchors = remember { linkedMapOf<Location, String>() }
+    fun enterFolder(entry: FileEntry) {
+        val key = entry.location.key
+        val pivot = if (useGrid) {
+            val layout = gridState.layoutInfo
+            layout.visibleItemsInfo.find { it.key == key }?.let {
+                TransformOrigin(
+                    ((it.offset.x + it.size.width * .5f) / layout.viewportSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    ((it.offset.y + it.size.height * .5f) / layout.viewportSize.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                )
+            }
+        } else {
+            val layout = listState.layoutInfo
+            layout.visibleItemsInfo.find { it.key == key }?.let {
+                TransformOrigin(.1f, ((it.offset + it.size * .5f) / layout.viewportSize.height.coerceAtLeast(1)).coerceIn(0f, 1f))
             }
         }
-        if (pane.loading && pane.entries.isNotEmpty()) {
+        opening = pivot?.let { entry.location to it }
+        val top = if (useGrid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
+        val anchor = visibleEntries.getOrNull(top)
+        if (pane.location != null && anchor != null) {
+            anchors[pane.location] = anchor.location.key
+            if (anchors.size > 32) anchors.remove(anchors.keys.first())
+        }
+        vm.openLocation(entry.location, secondaryPane = secondary)
+    }
+    var lastLocation by remember { mutableStateOf(pane.location) }
+    var lastGrid by remember { mutableStateOf(useGrid) }
+    LaunchedEffect(pane.location, useGrid, pane.loading) {
+        if (pane.loading && pane.entries.isEmpty()) return@LaunchedEffect
+        if (lastLocation != pane.location || lastGrid != useGrid) {
+            val index = if (lastLocation != pane.location) {
+                val key = anchors.remove(pane.location)
+                if (key == null) 0 else visibleEntries.indexOfFirst { it.location.key == key }.coerceAtLeast(0)
+            }
+                else if (useGrid) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+            if (useGrid) gridState.requestScrollToItem(index) else listState.requestScrollToItem(index)
+            lastLocation = pane.location
+            lastGrid = useGrid
+        }
+    }
+    val latestEntries by androidx.compose.runtime.rememberUpdatedState(visibleEntries)
+    val touches = Modifier.browseGestures(vm, secondary, pane.location, useGrid) { point ->
+        if (useGrid) entryAtGridOffset(gridState, latestEntries, point) == null
+        else entryAtListOffset(listState, latestEntries, point) == null
+    }
+    Column(modifier.then(touches)) {
+        if (!pane.loading || pane.entries.isEmpty()) Spacer(Modifier.height(2.dp))
+        else {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().height(2.dp),
                 color = Gold,
@@ -1524,7 +1459,7 @@ private fun PaneView(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().folderEntrance(pane.location, origin)
                         .onGloballyPositioned { listOrigin = it.positionInParent() }
                         .gridDragSelect(vm, secondary, visibleEntries, gridState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 132.dp),
@@ -1543,7 +1478,7 @@ private fun PaneView(
                                     if (pane.selection.isNotEmpty()) {
                                         vm.toggleSelection(entry, secondary)
                                     } else if (entry.isDirectory) {
-                                        vm.openLocation(entry.location, secondaryPane = secondary)
+                                        enterFolder(entry)
                                     } else {
                                         vm.openEntry(entry)
                                     }
@@ -1563,11 +1498,11 @@ private fun PaneView(
             else -> {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().folderEntrance(pane.location, origin)
                         .onGloballyPositioned { listOrigin = it.positionInParent() }
                         .listDragSelect(vm, secondary, visibleEntries, listState, hapticLongPress, dragActionLabel, { holdTargetKey = it }, { dragStatus = it }, onDragActive, cancelDragRequested, { entries, pos -> dragGhostEntries = entries; dragGhostPosition = pos }) { entries, target -> pendingDrop = entries to target },
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 132.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 132.dp),
+                    verticalArrangement = Arrangement.spacedBy(vm.workspace.gap.dp),
                 ) {
                     items(visibleEntries, key = { it.location.key }) { entry ->
                         Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
@@ -1582,7 +1517,7 @@ private fun PaneView(
                                     if (pane.selection.isNotEmpty()) {
                                         vm.toggleSelection(entry, secondary)
                                     } else if (entry.isDirectory) {
-                                        vm.openLocation(entry.location, secondaryPane = secondary)
+                                        enterFolder(entry)
                                     } else {
                                         vm.openEntry(entry)
                                     }
@@ -1621,7 +1556,7 @@ private fun PaneView(
                         Column {
                             Text(first.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             Text(
-                                if (dragGhostEntries.size > 1) dragGhostEntries.size.toString() + " items" else "1 item",
+                                dragStatus ?: if (dragGhostEntries.size > 1) dragGhostEntries.size.toString() + " items" else dragActionLabel,
                                 color = TextMuted,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -1676,23 +1611,21 @@ private fun ThemedFileRow(
     onOpen: () -> Unit,
     onToggle: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
+    val w = LocalWorkspace.current
+    val thumb = (w?.thumbnail ?: 42).dp
+    val tag = w?.decorations?.get(entry.location.key)?.tag.orEmpty()
+    val divider = OutlineSoft.copy(.54f)
+    val highlight by androidx.compose.animation.core.animateFloatAsState(
+        if (selected) 1f else 0f,
+        if (LocalClayReducedMotion.current) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(160),
+        label = "selection",
+    )
     val base = Modifier
         .fillMaxWidth()
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    if (selected) Gold.copy(alpha = 0.20f) else SurfaceRaised,
-                    Surface,
-                ),
-            ),
-        )
-        .border(
-            if (selected) 1.5.dp else 1.dp,
-            if (selected) Gold.copy(alpha = 0.85f) else OutlineSoft.copy(alpha = 0.55f),
-            shape,
-        )
+        .background(Gold.copy(alpha = highlight * .12f), MaterialTheme.shapes.medium)
+        .drawBehind {
+            drawLine(divider, Offset((thumb + 24.dp).toPx(), size.height - 1f), Offset(size.width, size.height - 1f))
+        }
         .holdRipple(holdActive)
         .semantics { stateDescription = if (selected) "Selected" else "Not selected" }
         .combinedClickable(onClick = onOpen, onLongClick = onToggle)
@@ -1700,15 +1633,15 @@ private fun ThemedFileRow(
         .padding(horizontal = 12.dp, vertical = if (density == RowDensity.COMPACT) 5.dp else 9.dp)
 
     Row(modifier = base, verticalAlignment = Alignment.CenterVertically) {
-        if (selectionMode) {
-            Icon(
-                if (selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                contentDescription = null,
-                tint = if (selected) Gold else TextMuted,
-                modifier = Modifier.padding(end = 8.dp).size(20.dp),
-            )
+        Box(Modifier.size(thumb)) {
+            FileGlyph(entry, thumb)
+            if (selectionMode) {
+                Icon(if (selected) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                    contentDescription = null, tint = if (selected) Gold else TextMuted,
+                    modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)
+                        .background(SurfaceRaised, MaterialTheme.shapes.extraSmall))
+            }
         }
-        FileGlyph(entry, 42.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1719,7 +1652,7 @@ private fun ThemedFileRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(meta(entry), color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(if (tag.isBlank()) meta(entry) else "#$tag  ·  " + meta(entry), color = TextMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RowMenu(entry, handlers)
     }
@@ -1749,7 +1682,7 @@ private fun GridTile(
         contentPadding = PaddingValues(10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            FileGlyph(entry, 46.dp)
+            Box(Modifier.heightIn(min = 48.dp)) { FileGlyph(entry, ((LocalWorkspace.current?.thumbnail ?: 42) + 6).dp) }
             Spacer(Modifier.weight(1f))
             if (selectionMode) {
                 Icon(
@@ -1771,7 +1704,7 @@ private fun GridTile(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            meta(entry),
+            LocalWorkspace.current?.decorations?.get(entry.location.key)?.tag?.takeIf { it.isNotBlank() }?.let { "#$it" } ?: meta(entry),
             color = TextMuted,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
@@ -1803,29 +1736,39 @@ private fun RowMenu(entry: FileEntry, handlers: FileHandlers) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open", "Open this item") { showActions = false; handlers.open(entry) }
-                    if (!entry.isDirectory) {
-                        SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open with…", "Choose another app") { showActions = false; handlers.openWith(entry) }
-                        SheetAction(Icons.Outlined.Share, "Share", "Send a copy to another app") { showActions = false; handlers.share(entry) }
-                    }
-                    SheetAction(Icons.Outlined.DriveFileRenameOutline, "Rename", "Change the display name") { showActions = false; handlers.rename(entry) }
-                    SheetAction(Icons.Outlined.ContentCopy, "Copy", "Copy into another folder") { showActions = false; handlers.copy(entry) }
-                    SheetAction(Icons.Outlined.ContentCut, "Cut", "Move into another folder") { showActions = false; handlers.cut(entry) }
-                    if (entry.kind == EntryKind.ARCHIVE) {
-                        SheetAction(Icons.Outlined.Archive, "Extract here", "Extract into a new folder") { showActions = false; handlers.extract(entry) }
-                    }
-                    if (!entry.isDirectory) {
-                        SheetAction(Icons.Outlined.Security, "Checksum (SHA-256)", "Verify the file fingerprint") { showActions = false; handlers.checksum(entry) }
-                        if (com.anatej.filemanager.core.FileCrypto.isEncrypted(entry.name)) {
-                            SheetAction(Icons.Outlined.LockOpen, "Decrypt…", "Unlock an Anatej encrypted file") { showActions = false; handlers.decrypt(entry) }
-                        } else {
-                            SheetAction(Icons.Outlined.Lock, "Encrypt…", "Protect this file with a password") { showActions = false; handlers.encrypt(entry) }
+                    Row(Modifier.fillMaxWidth().arrive().clip(MaterialTheme.shapes.medium).background(Ink),
+                        horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TransferShortcut(Icons.Outlined.Visibility, "Quick Look") { showActions = false; handlers.preview(entry) }
+                        TransferShortcut(Icons.Outlined.ContentCopy, "Copy") { showActions = false; handlers.copy(entry) }
+                        TransferShortcut(Icons.Outlined.ContentCut, "Cut") { showActions = false; handlers.cut(entry) }
+                        TransferShortcut(Icons.Outlined.DriveFileRenameOutline, "Rename") { showActions = false; handlers.rename(entry) }
+                        if (!entry.isDirectory) {
+                            TransferShortcut(Icons.Outlined.Share, "Share") { showActions = false; handlers.share(entry) }
                         }
                     }
-                    SheetAction(Icons.Outlined.Archive, "Compress to ZIP", "Create an archive beside this item") { showActions = false; handlers.compress(entry) }
-                    SheetAction(Icons.Outlined.Info, "Properties", "Size, path, permissions and details") { showActions = false; handlers.properties(entry) }
-                    SheetAction(Icons.Outlined.Description, "Copy path", "Copy the full location") { showActions = false; handlers.copyPath(entry) }
-                    SheetAction(Icons.Outlined.Delete, "Delete", "Move to the recycle bin", destructive = true) { showActions = false; handlers.delete(entry, false) }
+                    Spacer(Modifier.height(8.dp))
+                    if (entry.isDirectory) {
+                        SheetAction(Icons.Outlined.Palette, "Customize folder") { showActions = false; handlers.decorate(entry) }
+                    }
+                    SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open") { showActions = false; handlers.open(entry) }
+                    if (!entry.isDirectory) {
+                        SheetAction(Icons.AutoMirrored.Outlined.OpenInNew, "Open with…") { showActions = false; handlers.openWith(entry) }
+                    }
+                    if (entry.kind == EntryKind.ARCHIVE) {
+                        SheetAction(Icons.Outlined.Archive, "Extract here") { showActions = false; handlers.extract(entry) }
+                    }
+                    if (!entry.isDirectory) {
+                        SheetAction(Icons.Outlined.Security, "Checksum (SHA-256)") { showActions = false; handlers.checksum(entry) }
+                        if (com.anatej.filemanager.core.FileCrypto.isEncrypted(entry.name)) {
+                            SheetAction(Icons.Outlined.LockOpen, "Decrypt…") { showActions = false; handlers.decrypt(entry) }
+                        } else {
+                            SheetAction(Icons.Outlined.Lock, "Encrypt…") { showActions = false; handlers.encrypt(entry) }
+                        }
+                    }
+                    SheetAction(Icons.Outlined.Archive, "Compress to ZIP") { showActions = false; handlers.compress(entry) }
+                    SheetAction(Icons.Outlined.Info, "Properties") { showActions = false; handlers.properties(entry) }
+                    SheetAction(Icons.Outlined.Description, "Copy path") { showActions = false; handlers.copyPath(entry) }
+                    SheetAction(Icons.Outlined.Delete, "Delete", destructive = true) { showActions = false; handlers.delete(entry, false) }
                 }
             }
         }
@@ -1852,14 +1795,14 @@ private fun NewSheet(
     ) {
         SectionLabel("Create and add")
         Spacer(Modifier.height(8.dp))
-        SheetAction(Icons.Outlined.CreateNewFolder, "New folder", "Create an empty folder here", onClick = onNewFolder)
-        SheetAction(Icons.AutoMirrored.Outlined.NoteAdd, "New file", "Create an empty text file", onClick = onNewFile)
+        SheetAction(Icons.Outlined.CreateNewFolder, "New folder", onClick = onNewFolder)
+        SheetAction(Icons.AutoMirrored.Outlined.NoteAdd, "New file", onClick = onNewFile)
         if (hasClipboard) {
-            SheetAction(Icons.Outlined.ContentCopy, "Paste", "Paste copied or cut items into this folder", onClick = onPaste)
+            IconButton(onClick = onPaste) { Icon(Icons.Outlined.ContentPaste, "Paste", tint = Gold) }
         }
-        SheetAction(Icons.Outlined.BookmarkAdd, "Bookmark this folder", "Pin it to Places on the home screen", onClick = onBookmark)
-        SheetAction(Icons.Outlined.SelectAll, "Select all", "Start a bulk selection", onClick = onSelectAll)
-        SheetAction(Icons.Outlined.BarChart, "Analyze this folder", "See what uses the most space", onClick = onAnalyze)
+        SheetAction(Icons.Outlined.BookmarkAdd, "Bookmark this folder", onClick = onBookmark)
+        SheetAction(Icons.Outlined.SelectAll, "Select all", onClick = onSelectAll)
+        SheetAction(Icons.Outlined.BarChart, "Analyze this folder", onClick = onAnalyze)
     }
 }
 
@@ -1867,7 +1810,6 @@ private fun NewSheet(
 private fun SheetAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -1875,15 +1817,15 @@ private fun SheetAction(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .combinedClickable(onClick = onClick, onLongClick = {})
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .size(38.dp)
-                .clip(CircleShape)
+                .clip(MaterialTheme.shapes.medium)
                 .background(Gold.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -1892,7 +1834,6 @@ private fun SheetAction(
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, color = TextMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

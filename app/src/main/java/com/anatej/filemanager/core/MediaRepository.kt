@@ -85,7 +85,7 @@ class MediaRepository(private val context: Context) {
         )
         val collection: Uri = MediaStore.Files.getContentUri("external")
         val results = mutableListOf<FileEntry>()
-        runCatching {
+        bestEffort {
             context.contentResolver.query(
                 collection,
                 projection,

@@ -64,6 +64,7 @@ class TrashStore(
         onProgress: (OperationProgress) -> Unit = {},
     ): OperationResult {
         root.mkdirs()
+        val trashed = mutableListOf<TrashItem>()
         var moved = 0
         val failures = mutableListOf<String>()
         val items = list().toMutableList()
@@ -93,6 +94,7 @@ class TrashStore(
                 writeIndex(items)
                 if (repo.delete(entry)) {
                     moved++
+                    trashed += item
                 } else {
                     items -= item
                     writeIndex(items)
@@ -106,7 +108,7 @@ class TrashStore(
         }
         writeIndex(items)
         onProgress(OperationProgress(moved, entries.size, ""))
-        return OperationResult(moved, failures)
+        return OperationResult(moved, failures, trashed = trashed)
     }
 
     suspend fun restore(item: TrashItem): Boolean {
@@ -172,7 +174,7 @@ class TrashStore(
     }
 
     private fun writeIndex(items: List<TrashItem>) {
-        runCatching {
+        bestEffort {
             root.mkdirs()
             val array = JSONArray()
             items.forEach { item ->

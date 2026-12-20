@@ -1,5 +1,10 @@
 package com.anatej.filemanager
 
+import kotlin.concurrent.withLock
+import com.anatej.filemanager.core.bestEffort
+import androidx.core.net.toUri
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -105,6 +110,8 @@ data class ClipboardState(
 
 data class CollectionState(
     val title: String,
+    val kind: EntryKind? = null,
+    val recent: Boolean = false,
     val entries: List<FileEntry> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
@@ -162,7 +169,7 @@ data class SnackbarAction(
     val action: () -> Unit,
 )
 
-enum class BrowserBarAction { ADD, PASTE }
+enum class BrowserBarAction { ADD, PASTE, FOLDER, FILE }
 
 enum class ExtractionMode { NORMAL, SPACE_SAVING }
 
@@ -217,6 +224,7 @@ sealed interface Screen {
 
 class FileManagerViewModel(application: Application) : AndroidViewModel(application) {
 
+    val workspace = Workspace(application)
     private val app = application
     private val repo = FileRepository(app)
     private val ops = FileOps(app, repo)
@@ -234,7 +242,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var tabs by mutableStateOf<List<BrowserTab>>(emptyList())
         private set
-    var activeTab by mutableStateOf(0)
+    var activeTab by mutableIntStateOf(0)
         private set
     var primary by mutableStateOf(PaneState())
         private set
@@ -267,9 +275,9 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         runCatching { ShadowDepth.valueOf(prefs.shadowDepth) }.getOrDefault(ShadowDepth.BALANCED),
     )
         private set
-    var scheduleStartHour by mutableStateOf(prefs.scheduleStartHour)
+    var scheduleStartHour by mutableIntStateOf(prefs.scheduleStartHour)
         private set
-    var scheduleEndHour by mutableStateOf(prefs.scheduleEndHour)
+    var scheduleEndHour by mutableIntStateOf(prefs.scheduleEndHour)
         private set
     var rowDensity by mutableStateOf(
         runCatching { RowDensity.valueOf(prefs.rowDensity) }.getOrDefault(RowDensity.COMFORTABLE),
@@ -281,10 +289,24 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var thumbnailsPref by mutableStateOf(prefs.showThumbnails)
         private set
-    var sortSpec by mutableStateOf(prefs.sortSpec())
-        private set
+    fun gridFor(location: Location?) = workspace.view(location)?.grid ?: gridMode
+    fun sortFor(location: Location?) = workspace.view(location)?.sort ?: prefs.sortSpec()
+    fun folderGrid(enabled: Boolean, secondaryPane: Boolean = activePaneSecondary) {
+        val location = pane(secondaryPane).location ?: return
+        workspace.rememberView(location, FolderView(enabled, sortFor(location)))
+    }
+    val clips = androidx.compose.runtime.mutableStateListOf<ClipboardState>()
     var clipboard by mutableStateOf<ClipboardState?>(null)
         private set
+    var feedback by mutableIntStateOf(0)
+        private set
+    fun useClip(clip: ClipboardState) {
+        if (clip in clips) clipboard = clip
+    }
+    fun discardClip(clip: ClipboardState) {
+        clips.removeAll { it === clip }
+        if (clipboard === clip) clipboard = null
+    }
     var operation by mutableStateOf<OperationState?>(null)
         private set
     var operationHistory by mutableStateOf(OperationHistoryCodec.decode(prefs.operationHistoryJson))
@@ -331,9 +353,9 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     var cleanupOldFiles by mutableStateOf<List<FileEntry>>(emptyList())
         private set
-    var cleanupMinLargeBytes by mutableStateOf(100L * 1024L * 1024L)
+    var cleanupMinLargeBytes by mutableLongStateOf(100L * 1024L * 1024L)
         private set
-    var cleanupAgeDays by mutableStateOf(90)
+    var cleanupAgeDays by mutableIntStateOf(90)
         private set
     var pendingIntent by mutableStateOf<Intent?>(null)
         private set
@@ -410,10 +432,55 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     private var organizePlanJob: Job? = null
     private var cleanupJob: Job? = null
     private var activeOperationJob: Job? = null
+    val pendingTransfers = androidx.compose.runtime.mutableStateListOf<QueuedTransfer>()
+    val undoItems = androidx.compose.runtime.mutableStateListOf<UndoItem>()
+    var transferActive by mutableStateOf(false)
+        private set
+    var paused by mutableStateOf(false)
+        private set
+
+    private val pauseLock = java.util.concurrent.locks.ReentrantLock()
+    private val resumeSignal = pauseLock.newCondition()
+
+    private fun updatePauseState(value: Boolean) = pauseLock.withLock {
+        paused = value
+        if (!value) resumeSignal.signalAll()
+    }
+
+    fun togglePause() { if (transferActive) updatePauseState(!paused) }
+
+    private fun rememberUndo(item: UndoItem) {
+        undoItems.add(0, item)
+        if (undoItems.size > 60) undoItems.removeAt(undoItems.lastIndex)
+    }
+
+    fun undo(items: List<UndoItem>) {
+        if (operation != null || items.isEmpty()) return
+        startOperation(OperationState(title = "Undo")) {
+            for (item in items.toList()) {
+                if (item !in undoItems) continue
+                val restored = withContext(Dispatchers.IO) {
+                    item.change?.restore() ?: item.trash?.let { saved ->
+                        trashStore.list().firstOrNull { it.id == saved.id }?.let { trashStore.restore(it) }
+                    } ?: false
+                }
+                if (restored) undoItems.remove(item)
+                else showMessage("Could not undo ${item.label}. Check the original and destination paths.")
+            }
+            refreshPane(false)
+            refreshPane(true)
+        }
+    }
+
+    private fun nextTransfer() {
+        if (pendingTransfers.isNotEmpty()) pendingTransfers.removeAt(0).start()
+        else app.stopService(Intent(app, TransferService::class.java))
+    }
     private val operationRetries = mutableMapOf<String, suspend () -> Unit>()
     private val screenHistory = mutableListOf<Screen>()
 
     init {
+        viewModelScope.launch { workspace.custom.load() }
         refreshVolumes()
         rootAvailable = RootShell.isAvailable()
         val start = restoreLocation(prefs.lastLocationKey) ?: defaultStartLocation()
@@ -472,9 +539,26 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         loadHomeRecents()
     }
 
-    fun loadHomeRecents() {
-        if (homeRecents.isNotEmpty()) return
-        viewModelScope.launch {
+    private var recentsJob: Job? = null
+    private var collectionJob: Job? = null
+    var partialMedia by mutableStateOf(false)
+        private set
+
+    fun refreshMediaAccess() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        fun granted(permission: String) = app.checkSelfPermission(permission) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        partialMedia = android.os.Build.VERSION.SDK_INT >= 34 &&
+            granted(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) &&
+            !(granted(android.Manifest.permission.READ_MEDIA_IMAGES) && granted(android.Manifest.permission.READ_MEDIA_VIDEO))
+        loadHomeRecents(force = true)
+        if (screen == Screen.Collection) loadCollection(collection)
+    }
+
+    fun loadHomeRecents(force: Boolean = false) {
+        if (!force && homeRecents.isNotEmpty()) return
+        recentsJob?.cancel()
+        recentsJob = viewModelScope.launch {
             homeRecents = withContext(Dispatchers.IO) {
                 runCatching { media.recent(8) }.getOrDefault(emptyList())
             }
@@ -600,7 +684,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             history = history,
             loading = true,
             error = null,
-            selection = emptySet(),
+            selection = if (preserveHistory && current.location == location) current.selection else emptySet(),
             entries = if (current.location == location) current.entries else emptyList(),
         )
         if (primaryPane) primary = next else secondary = next
@@ -610,13 +694,13 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         if (primaryPane) prefs.lastLocationKey = location.key else prefs.lastLocationSecondKey = location.key
-        if (!location.key.startsWith("saf:") || location is Location.Saf) {
+        if (!preserveHistory || current.location != location) {
             prefs.pushRecent(location.key)
             recentKeys = prefs.recentLocations()
         }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { repo.list(location, showHidden, sortSpec) }
+                runCatching { repo.list(location, showHidden, sortFor(location)) }
             }
             withContext(Dispatchers.Main.immediate) {
                 val stillCurrent = if (primaryPane) primaryRequest == request else secondaryRequest == request
@@ -627,11 +711,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                     remoteErrors = if (error == null) remoteErrors - location.profileId
                     else remoteErrors + (location.profileId to error)
                 }
-                if (primaryPane) {
-                    primary = primary.copy(entries = entries, loading = false, error = error)
-                } else {
-                    secondary = secondary.copy(entries = entries, loading = false, error = error)
-                }
+                val latest = if (primaryPane) primary else secondary
+                val selection = if (latest.selection.isEmpty()) emptySet() else
+                    entries.mapNotNull { it.location.key.takeIf(latest.selection::contains) }.toSet()
+                val loaded = latest.copy(entries = entries, selection = selection, loading = false, error = error)
+                if (primaryPane) primary = loaded else secondary = loaded
             }
         }
     }
@@ -770,32 +854,22 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun share(entries: List<FileEntry>) {
         if (entries.isEmpty()) return
-        viewModelScope.launch {
-            operation = OperationState("Preparing", "Collecting files…")
-            try {
-                val uris = withContext(Dispatchers.IO) {
-                    entries.mapNotNull { runCatching { shareUriBlocking(it) }.getOrNull() }
-                }
-                if (uris.isEmpty()) {
-                    message = "Could not share these files"
-                    return@launch
-                }
-                val mime = repo.mimeType(entries.first().name)
-                val intent = if (uris.size == 1) {
-                    Intent(Intent.ACTION_SEND)
-                        .setType(mime)
-                        .putExtra(Intent.EXTRA_STREAM, uris.first())
-                } else {
-                    Intent(Intent.ACTION_SEND_MULTIPLE)
-                        .setType(if (entries.all { it.kind == entries.first().kind }) mime else "*/*")
-                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-                }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                pendingIntent = Intent.createChooser(intent, "Share")
-            } catch (e: CancellationException) {
-                message = "Cancelled"
-            } finally {
-                operation = null
+        runOperation(OperationState(title = "Preparing", detail = "Collecting files…")) {
+            val uris = withContext(Dispatchers.IO) {
+                entries.mapNotNull { runCatching { shareUriBlocking(it) }.getOrNull() }
             }
+            check(uris.isNotEmpty()) { "Could not share these files" }
+            val mime = repo.mimeType(entries.first().name)
+            val intent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND)
+                    .setType(mime)
+                    .putExtra(Intent.EXTRA_STREAM, uris.first())
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE)
+                    .setType(if (entries.all { it.kind == entries.first().kind }) mime else "*/*")
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            pendingIntent = Intent.createChooser(intent, "Share")
         }
     }
 
@@ -813,7 +887,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun shareUriBlocking(entry: FileEntry): Uri? {
-        entry.documentUri?.let { return Uri.parse(it) }
+        entry.documentUri?.let { return it.toUri() }
         val local = entry.location as? Location.Local
         val file = if (local != null) {
             File(local.path)
@@ -849,6 +923,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun cancelOperation() {
         activeOperationJob?.cancel()
+        updatePauseState(false)
     }
 
     fun clearOperationHistory() {
@@ -883,7 +958,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         retry: (suspend () -> Unit)? = null,
         block: suspend () -> Unit,
     ) {
-        if (activeOperationJob?.isActive == true) {
+        if (operation != null) {
             showMessage("Another operation is already running")
             return
         }
@@ -892,7 +967,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             operationHistory.filterNot { it.id == state.id }
         prefs.operationHistoryJson = OperationHistoryCodec.encode(operationHistory)
         if (retry != null) operationRetries[state.id] = retry
-        activeOperationJob = viewModelScope.launch {
+        activeOperationJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var failures = emptyList<String>()
             try {
                 block()
@@ -914,8 +989,12 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             } finally {
                 operation = null
                 activeOperationJob = null
+                updatePauseState(false)
+                transferActive = false
+                if (viewModelScope.coroutineContext[Job]?.isActive == true) nextTransfer()
             }
         }
+        activeOperationJob?.start()
     }
 
     private fun recordOperation(
@@ -950,8 +1029,15 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setClipboard(entries: List<FileEntry>, move: Boolean) {
         if (entries.isEmpty()) return
-        clipboard = ClipboardState(entries, move)
-        showMessage(entries.size.toString() + " item(s) ready to " + if (move) "move" else "copy")
+        clips.removeAll { it.entries == entries && it.move == move }
+        clipboard = null
+        val next = ClipboardState(entries.toList(), move)
+        clips.add(0, next)
+        if (clips.size > 12) clips.removeAt(clips.lastIndex)
+        clipboard = next
+        if (screen !is Screen.Browser) {
+            showMessage(entries.size.toString() + " item(s) ready to " + if (move) "move" else "copy")
+        }
     }
 
     fun copyPath(entry: FileEntry) {
@@ -984,12 +1070,21 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         val clip = clipboard ?: return
         val destination = (if (secondaryPane) secondary else primary).location ?: return
+        queueTransfer(clip, destination, secondaryPane, conflictPolicy)
+    }
+
+    private fun queueTransfer(clip: ClipboardState, destination: Location, secondaryPane: Boolean, policy: ConflictPolicy) {
         val id = UUID.randomUUID().toString()
-        val retry: suspend () -> Unit = { executePaste(id, clip, destination, secondaryPane, conflictPolicy) }
-        startOperation(
-            OperationState(id = id, title = if (clip.move) "Moving" else "Copying", detail = "Starting…"),
-            retry = retry,
-        ) { retry() }
+        val title = (if (clip.move) "Move " else "Copy ") + clip.entries.size + " → " + locationTitle(destination)
+        val retry: suspend () -> Unit = { executePaste(id, clip, destination, secondaryPane, policy) }
+        val request = QueuedTransfer(id, title) {
+            startOperation(OperationState(id = id, title = title), retry) { retry() }
+        }
+        if (operation != null) {
+            pendingTransfers.add(request)
+            showMessage("Transfer queued")
+        } else request.start()
+        if (clipboard === clip) clipboard = null
     }
 
     private suspend fun executePaste(
@@ -999,11 +1094,25 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         secondaryPane: Boolean,
         conflictPolicy: ConflictPolicy,
     ) {
+        transferActive = true
+        bestEffort { app.startForegroundService(Intent(app, TransferService::class.java)) }
         var lastUpdateNanos = 0L
         var lastByteCount = 0L
         var smoothedBytesPerSecond = 0.0
         val result = withContext(Dispatchers.IO) {
+            val context = currentCoroutineContext()
             val progress: (com.anatej.filemanager.core.OperationProgress) -> Unit = progress@{ value ->
+                context.ensureActive()
+                if (paused) {
+                    pauseLock.withLock {
+                        while (paused) {
+                            context.ensureActive()
+                            resumeSignal.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        }
+                    }
+                    context.ensureActive()
+                    lastUpdateNanos = 0L
+                }
                 val now = System.nanoTime()
                 if (lastUpdateNanos > 0L && now - lastUpdateNanos < 100_000_000L && value.name.isNotEmpty()) {
                     return@progress
@@ -1037,15 +1146,26 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             if (clip.move) ops.move(clip.entries, destination, progress, { _, _ -> conflictPolicy })
             else ops.copy(clip.entries, destination, progress, { _, _ -> conflictPolicy })
         }
-        if (result.failed.isEmpty() && !result.cancelled) clipboard = null
-        refreshPane(secondaryPane)
+        val changes = withContext(Dispatchers.IO) {
+            result.movedPaths.mapNotNull { (from, to) -> LocalChange.capture(from, to) }
+        }
+        changes.forEach { rememberUndo(UndoItem("Move · " + it.current.name, change = it)) }
+        if (result.ok && result.skipped == 0) discardClip(clip)
+        val affected = buildSet {
+            add(destination.key)
+            if (clip.move) clip.entries.mapNotNullTo(this) { repo.parent(it.location)?.key }
+        }
+        for (side in listOf(secondaryPane, !secondaryPane)) {
+            if (pane(side).location?.key in affected) refreshPane(side)
+        }
         if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
+        feedback++
         val summary = result.succeeded.toString() + " item(s) " + if (clip.move) "moved" else "copied"
         showMessage(if (result.skipped > 0) summary + ", " + result.skipped + " skipped" else summary)
     }
 
     fun clearClipboard() {
-        clipboard = null
+        clipboard?.let(::discardClip)
     }
 
     // ------------------------------------------------------------------ mutate
@@ -1083,6 +1203,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         viewModelScope.launch {
             var finalName = newName
+            var replaced = false
             val result = withContext(Dispatchers.IO) {
                 val parent = repo.parent(entry.location)
                 val existing = parent?.let { location ->
@@ -1097,9 +1218,17 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                         finalName = ops.uniqueName(parent, newName)
                         repo.rename(entry, finalName)
                     }
-                    conflictPolicy == ConflictPolicy.REPLACE -> repo.delete(existing) && repo.rename(entry, newName)
+                    conflictPolicy == ConflictPolicy.REPLACE -> {
+                        replaced = true
+                        repo.delete(existing) && repo.rename(entry, newName)
+                    }
                     else -> false
                 }
+            }
+            if (result == true && !replaced && entry.location is Location.Local && finalName != entry.name) {
+                val original = File(entry.location.path)
+                val change = withContext(Dispatchers.IO) { LocalChange.capture(original, File(original.parentFile, finalName)) }
+                change?.let { rememberUndo(UndoItem("Rename · $finalName", change = it)) }
             }
             message = when {
                 result == null -> "Rename skipped"
@@ -1135,30 +1264,26 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 DeleteResult(count, failures)
             } else {
                 val trashResult = trashStore.moveToTrash(entries)
-                DeleteResult(trashResult.succeeded, trashResult.failed)
+                DeleteResult(trashResult.succeeded, trashResult.failed, trashResult.trashed)
             }
         }
         refreshPane(secondaryPane)
+        val deleted = result.trashed.map { UndoItem("Delete · " + it.name, trash = it) }
+        deleted.forEach(::rememberUndo)
         if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
-        if (toTrash && result.succeeded > 0) {
-            val trashed = trashStore.list().filter { item -> entries.any { it.name == item.name } }
-            showMessage(result.succeeded.toString() + " item(s) moved to recycle bin", "Undo") {
-                viewModelScope.launch {
-                    trashed.forEach { trashStore.restore(it) }
-                    refreshPane(secondaryPane)
-                    showMessage("Delete undone")
-                }
-            }
+        if (deleted.isNotEmpty()) {
+            showMessage("${deleted.size} moved to recycle bin", "Undo") { undo(deleted) }
         } else {
             showMessage(result.succeeded.toString() + " item(s) deleted")
         }
     }
 
-    private data class DeleteResult(val succeeded: Int, val failed: List<String>)
+    private data class DeleteResult(val succeeded: Int, val failed: List<String>, val trashed: List<TrashItem> = emptyList())
 
     fun batchRename(entries: List<FileEntry>, pattern: String) {
         if (entries.isEmpty()) return
-        runOperation(OperationState("Renaming", "Starting…")) {
+        runOperation(OperationState(title = "Renaming", detail = "Starting…")) {
+            val changes = mutableListOf<LocalChange>()
             val result = withContext(Dispatchers.IO) {
                 var count = 0
                 val failures = mutableListOf<String>()
@@ -1179,11 +1304,19 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                         it.name.equals(next, ignoreCase = true) && it.location.key != entry.location.key
                     }
                     val safeName = if (conflict) ops.uniqueName(parent, next) else next
-                    if (repo.rename(entry, safeName)) count++ else failures += entry.name
+                    if (repo.rename(entry, safeName)) {
+                        count++
+                        if (entry.location is Location.Local && entry.name != safeName) {
+                            val old = File(entry.location.path)
+                            LocalChange.capture(old, File(old.parentFile, safeName))?.let(changes::add)
+                        }
+                    } else failures += entry.name
                 }
                 DeleteResult(count, failures)
             }
-            refreshPane()
+            changes.forEach { rememberUndo(UndoItem("Rename · " + it.current.name, change = it)) }
+            refreshPane(false)
+            refreshPane(true)
             message = if (result.failed.isEmpty()) "${result.succeeded} renamed" else
                 "${result.succeeded} renamed, ${result.failed.size} failed"
         }
@@ -1194,7 +1327,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Choose a local folder to create the archive"
             return
         }
-        runOperation(OperationState("Compressing", "Reading files…")) {
+        runOperation(OperationState(title = "Compressing", detail = "Reading files…")) {
             val result = withContext(Dispatchers.IO) {
                 val tempFiles = mutableListOf<File>()
                 runCatching {
@@ -1322,6 +1455,10 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         extractionPreflightLoading = false
     }
 
+    fun requestCreate(folder: Boolean) {
+        browserBarAction = if (folder) BrowserBarAction.FOLDER else BrowserBarAction.FILE
+    }
+
     fun triggerBrowserBarAction() {
         browserBarAction = if (clipboard != null) BrowserBarAction.PASTE else BrowserBarAction.ADD
     }
@@ -1355,7 +1492,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Choose a local folder to extract into"
             return
         }
-        runOperation(OperationState("Extracting", entry.name)) {
+        runOperation(OperationState(title = "Extracting", detail = entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val source = entry.location as? Location.Local
@@ -1477,7 +1614,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
                 withContext(Dispatchers.IO) {
                     try {
                         if (temp.exists()) temp.delete()
-                        ArchiveManager.rewriteZipWithout(archive, names, temp).getOrThrow()
+                        ArchiveManager.rewriteZipWithout(archive, names, temp).exceptionOrNull()?.let { throw it }
                         try {
                             Files.move(
                                 temp.toPath(),
@@ -1588,7 +1725,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
 
     fun computeChecksum(entry: FileEntry) {
-        runOperation(OperationState("Checksum", "Hashing ${entry.name}…")) {
+        runOperation(OperationState(title = "Checksum", detail = "Hashing ${entry.name}…")) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (file, temporary) = materialize(entry) ?: error("Could not read file")
@@ -1618,7 +1755,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Cannot write beside this entry"
             return
         }
-        runOperation(OperationState("Encrypting", entry.name)) {
+        runOperation(OperationState(title = "Encrypting", detail = entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (source, temporary) = materialize(entry) ?: error("Could not read file")
@@ -1650,7 +1787,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
             message = "Cannot write beside this entry"
             return
         }
-        runOperation(OperationState("Decrypting", entry.name)) {
+        runOperation(OperationState(title = "Decrypting", detail = entry.name)) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (source, temporary) = materialize(entry) ?: error("Could not read file")
@@ -1729,13 +1866,13 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun addCloudFolder(uri: String) {
-        runCatching {
+        bestEffort {
             app.contentResolver.takePersistableUriPermission(
-                Uri.parse(uri),
+                uri.toUri(),
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         }
-        val document = runCatching { DocumentFile.fromTreeUri(app, Uri.parse(uri)) }.getOrNull()
+        val document = runCatching { DocumentFile.fromTreeUri(app, uri.toUri()) }.getOrNull()
         val label = document?.name ?: "Cloud folder"
         prefs.addCloudFolder(label, uri)
         cloudFolders = prefs.cloudFolders()
@@ -1941,10 +2078,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setSort(spec: SortSpec) {
-        sortSpec = spec
-        prefs.saveSort(spec)
-        refreshPane()
-        if (dualPane) refreshPane(secondaryPane = true)
+        val location = pane(activePaneSecondary).location ?: return
+        workspace.rememberView(location, FolderView(gridFor(location), spec))
+        refreshPane(activePaneSecondary)
+        if (pane(!activePaneSecondary).location == location) refreshPane(!activePaneSecondary)
+        feedback++
     }
 
     fun setConfirmDelete(value: Boolean) {
@@ -2181,35 +2319,26 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         if (entries.isEmpty()) return
         val source = pane(sourceSecondary).location ?: return
         if (source.key == destination.key) return
-        startOperation(
-            OperationState(title = if (move) "Moving" else "Copying", detail = "Starting…"),
-        ) {
-            val result = withContext(Dispatchers.IO) {
-                if (move) ops.move(entries, destination, onConflict = { _, _ -> ConflictPolicy.KEEP_BOTH })
-                else ops.copy(entries, destination, onConflict = { _, _ -> ConflictPolicy.KEEP_BOTH })
-            }
-            refreshPane(sourceSecondary)
-            refreshPane(!sourceSecondary)
-            if (result.failed.isNotEmpty()) error(result.failed.joinToString("\n").take(700))
-            showMessage(
-                result.succeeded.toString() + " item(s) " +
-                    (if (move) "moved" else "copied") + " to " + repo.quickName(destination),
-            )
-        }
+        queueTransfer(ClipboardState(entries, move), destination, sourceSecondary, ConflictPolicy.KEEP_BOTH)
     }
 
     // --------------------------------------------------------------- collections
 
     fun openCategory(title: String, kind: EntryKind?, recent: Boolean = false) {
         showScreen(Screen.Collection)
-        collection = CollectionState(title, loading = true)
-        viewModelScope.launch {
+        collection = CollectionState(title, kind, recent, loading = true)
+        loadCollection(collection)
+    }
+
+    private fun loadCollection(request: CollectionState) {
+        collectionJob?.cancel()
+        collectionJob = viewModelScope.launch {
             val entries = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (recent) media.recent(200) else kind?.let { media.ofKind(it) } ?: emptyList()
+                    if (request.recent) media.recent(200) else request.kind?.let { media.ofKind(it) } ?: emptyList()
                 }.getOrDefault(emptyList())
             }
-            collection = CollectionState(title, entries, loading = false)
+            collection = request.copy(entries = entries, loading = false)
         }
     }
 
@@ -2233,6 +2362,11 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun loadApps() {
         showScreen(Screen.Apps)
+        indexApps()
+    }
+
+    fun indexApps() {
+        if (appsLoading) return
         if (apps.isNotEmpty()) return
         appsLoading = true
         viewModelScope.launch {
@@ -2260,7 +2394,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun backupApp(app: AppEntry) {
         val destination = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             .let { File(it, "Anatej Backups") }
-        runOperation(OperationState("Backing up", app.label)) {
+        runOperation(OperationState(title = "Backing up", detail = app.label)) {
             val result = withContext(Dispatchers.IO) { appRepo.backup(app, destination) }
             message = result.fold(
                 onSuccess = { "Saved ${it.name}" },
@@ -2298,7 +2432,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun restoreTrash(item: TrashItem) {
-        runOperation(OperationState("Restoring", item.name)) {
+        runOperation(OperationState(title = "Restoring", detail = item.name)) {
             val ok = withContext(Dispatchers.IO) { trashStore.restore(item) }
             trashItems = trashStore.list().sortedByDescending { it.deletedAt }
             message = if (ok) "Restored ${item.name}" else "Could not restore ${item.name}"
@@ -2379,7 +2513,7 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
         }
         val roots: List<File> = when (searchScope) {
             SearchScope.THIS_FOLDER -> listOfNotNull(
-                (primary.location as? Location.Local)?.let { File(it.path) },
+                (pane(activePaneSecondary).location as? Location.Local)?.let { File(it.path) },
             )
             SearchScope.INTERNAL_STORAGE -> listOf(Environment.getExternalStorageDirectory())
             SearchScope.ALL_VOLUMES -> volumes.map { File(it.location.path) }.distinctBy { it.absolutePath }
@@ -2443,7 +2577,18 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun formatSize(bytes: Long): String = formatBytes(bytes)
 
-    fun currentRoot(): Location? = primary.location
+    fun currentRoot(): Location? = pane(activePaneSecondary).location
+
+    suspend fun previewChildren(location: Location) = withContext(Dispatchers.IO) {
+        runCatching { repo.list(location, showHidden, sortFor(location)).take(8) }.getOrDefault(emptyList())
+    }
+
+    suspend fun previewText(entry: FileEntry) = withContext(Dispatchers.IO) {
+        runCatching { repo.openInput(entry)?.bufferedReader()?.use { reader ->
+            val chars = CharArray(4096)
+            String(chars, 0, reader.read(chars).coerceAtLeast(0))
+        } }.getOrNull()
+    }
 
     fun pathTo(location: Location): List<Pair<String, String>> = when (location) {
         is Location.Local -> localBreadcrumbs(location)
@@ -2541,7 +2686,8 @@ class FileManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun rootEntry(name: String): FileEntry? = null
 
     override fun onCleared() {
-        super.onCleared()
+        updatePauseState(false)
+        app.stopService(Intent(app, TransferService::class.java))
         thumbnails.clear()
     }
 }

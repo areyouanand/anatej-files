@@ -14,6 +14,8 @@ data class OperationResult(
     val failed: List<String>,
     val cancelled: Boolean = false,
     val skipped: Int = 0,
+    val movedPaths: List<Pair<File, File>> = emptyList(),
+    val trashed: List<TrashItem> = emptyList(),
 ) {
     val ok: Boolean get() = failed.isEmpty() && !cancelled
 }
@@ -75,6 +77,7 @@ class FileOps(
         onProgress: (OperationProgress) -> Unit,
         onConflict: suspend (FileEntry, Location) -> ConflictPolicy,
     ): OperationResult {
+        val movedPaths = mutableListOf<Pair<File, File>>()
         var completed = 0
         var skipped = 0
         var bytesCopied = 0L
@@ -89,6 +92,10 @@ class FileOps(
             onProgress(OperationProgress(completed + skipped, total, entry.name, bytesCopied, bytesTotal))
             var skipEntry = false
             val result = runCatching {
+                if (entry.isDirectory && entry.location is Location.Local && destination is Location.Local) {
+                    val source = File(entry.location.path).canonicalFile.toPath()
+                    require(!File(destination.path).canonicalFile.toPath().startsWith(source)) { "Cannot copy a folder into itself" }
+                }
                 val target = when (val location = destination) {
                     is Location.Local -> Location.Local(childPath(location.path, entry.name))
                     is Location.Root -> Location.Root(childPath(location.path, entry.name))
@@ -132,14 +139,19 @@ class FileOps(
                         ),
                     )
                 }
-                if (move) moveOne(entry, destination, targetName, onBytes, allowRename = policy != ConflictPolicy.MERGE)
-                else copyOne(entry, destination, targetName, onBytes)
+                if (move) {
+                    check(moveOne(entry, destination, targetName, onBytes, allowRename = policy != ConflictPolicy.MERGE))
+                    if (policy == ConflictPolicy.KEEP_BOTH && entry.location is Location.Local && destination is Location.Local) {
+                        movedPaths += File(entry.location.path) to File(destination.path, targetName)
+                    }
+                } else check(copyOne(entry, destination, targetName, onBytes))
             }
+            currentCoroutineContext().ensureActive()
             if (skipEntry) continue
             if (result.isSuccess) completed++ else failures += entry.name + ": " + (result.exceptionOrNull()?.message ?: "failed")
         }
         onProgress(OperationProgress(completed + skipped, total, "", bytesCopied, bytesTotal))
-        return OperationResult(completed, failures, skipped = skipped)
+        return OperationResult(completed, failures, skipped = skipped, movedPaths = movedPaths)
     }
 
     suspend fun copyOne(
@@ -215,7 +227,7 @@ class FileOps(
                 return true
             }
         } finally {
-            runCatching { input.close() }
+            bestEffort { input.close() }
         }
         return false
     }
@@ -234,13 +246,13 @@ class FileOps(
         }
         when {
             source.location is Location.Local && destination is Location.Local -> {
-                val from = File((source.location as Location.Local).path)
+                val from = File(source.location.path)
                 val to = File(childPath(destination.path, targetName))
                 to.parentFile?.mkdirs()
                 if (from.renameTo(to)) return true
             }
             source.location is Location.Root && destination is Location.Root -> {
-                if (RootShell.rename((source.location as Location.Root).path, childPath(destination.path, targetName))) return true
+                if (RootShell.rename(source.location.path, childPath(destination.path, targetName))) return true
             }
             source.location is Location.Saf && destination is Location.Saf && sameSafParent(source.location, destination) -> {
                 if (repo.rename(source, targetName)) return true

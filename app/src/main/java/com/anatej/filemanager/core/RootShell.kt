@@ -86,7 +86,7 @@ object RootShell {
         var rest = tokens.drop(sizeIndex + 1).joinToString(" ")
         var modified = 0L
         dateTime.find(rest)?.let { match ->
-            runCatching {
+            bestEffort {
                 modified = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
                     .parse("${match.groupValues[1]}-${match.groupValues[2]}-${match.groupValues[3]} " +
                         "${match.groupValues[4]}:${match.groupValues[5]}")
@@ -96,7 +96,7 @@ object RootShell {
         }
         if (modified == 0L) {
             oldDateYear.find(rest)?.let { match ->
-                runCatching {
+                bestEffort {
                     modified = SimpleDateFormat("MMM d yyyy", Locale.US)
                         .parse("${match.groupValues[1]} ${match.groupValues[2]} ${match.groupValues[3]}")
                         ?.time ?: 0L
@@ -106,7 +106,7 @@ object RootShell {
         }
         if (modified == 0L) {
             oldDate.find(rest)?.let { match ->
-                runCatching {
+                bestEffort {
                     val calendar = java.util.Calendar.getInstance()
                     calendar.set(java.util.Calendar.HOUR_OF_DAY, match.groupValues[3].toInt())
                     calendar.set(java.util.Calendar.MINUTE, match.groupValues[4].toInt())

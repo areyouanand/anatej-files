@@ -1,5 +1,6 @@
 package com.anatej.filemanager.core
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
@@ -16,99 +17,99 @@ class Prefs(context: Context) : HostKeyStore {
 
     var themeMode: String
         get() = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
-        set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
+        set(value) = prefs.edit { putString(KEY_THEME_MODE, value) }
 
     var clayAccent: String
         get() = prefs.getString(KEY_CLAY_ACCENT, ClayAccent.LAVENDER.name) ?: ClayAccent.LAVENDER.name
-        set(value) = prefs.edit().putString(KEY_CLAY_ACCENT, value).apply()
+        set(value) = prefs.edit { putString(KEY_CLAY_ACCENT, value) }
 
     var dynamicColor: Boolean
         get() = prefs.getBoolean(KEY_DYNAMIC_COLOR, false)
-        set(value) = prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, value) }
 
     var amoledDark: Boolean
         get() = prefs.getBoolean(KEY_AMOLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_AMOLED, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_AMOLED, value) }
 
     var highContrast: Boolean
         get() = prefs.getBoolean(KEY_HIGH_CONTRAST, false)
-        set(value) = prefs.edit().putBoolean(KEY_HIGH_CONTRAST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_HIGH_CONTRAST, value) }
 
     var shadowDepth: String
         get() = prefs.getString(KEY_SHADOW_DEPTH, ShadowDepth.BALANCED.name) ?: ShadowDepth.BALANCED.name
-        set(value) = prefs.edit().putString(KEY_SHADOW_DEPTH, value).apply()
+        set(value) = prefs.edit { putString(KEY_SHADOW_DEPTH, value) }
 
     var scheduleStartHour: Int
         get() = prefs.getInt(KEY_SCHEDULE_START, 22)
-        set(value) = prefs.edit().putInt(KEY_SCHEDULE_START, value.coerceIn(0, 23)).apply()
+        set(value) = prefs.edit { putInt(KEY_SCHEDULE_START, value.coerceIn(0, 23)) }
 
     var scheduleEndHour: Int
         get() = prefs.getInt(KEY_SCHEDULE_END, 7)
-        set(value) = prefs.edit().putInt(KEY_SCHEDULE_END, value.coerceIn(0, 23)).apply()
+        set(value) = prefs.edit { putInt(KEY_SCHEDULE_END, value.coerceIn(0, 23)) }
 
     var operationHistoryJson: String?
         get() = prefs.getString(KEY_OPERATION_HISTORY, null)
-        set(value) = prefs.edit().putString(KEY_OPERATION_HISTORY, value).apply()
+        set(value) = prefs.edit { putString(KEY_OPERATION_HISTORY, value) }
 
     var dragDropMove: Boolean
         get() = prefs.getBoolean(KEY_DRAG_DROP_MOVE, true)
-        set(value) = prefs.edit().putBoolean(KEY_DRAG_DROP_MOVE, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_DRAG_DROP_MOVE, value) }
 
     var showHidden: Boolean
         get() = prefs.getBoolean(KEY_HIDDEN, false)
-        set(value) = prefs.edit().putBoolean(KEY_HIDDEN, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_HIDDEN, value) }
 
     var showThumbnails: Boolean
         get() = prefs.getBoolean(KEY_THUMBNAILS, true)
-        set(value) = prefs.edit().putBoolean(KEY_THUMBNAILS, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_THUMBNAILS, value) }
 
     var rowDensity: String
         get() = prefs.getString(KEY_DENSITY, RowDensity.COMFORTABLE.name) ?: RowDensity.COMFORTABLE.name
-        set(value) = prefs.edit().putString(KEY_DENSITY, value).apply()
+        set(value) = prefs.edit { putString(KEY_DENSITY, value) }
 
     var gridMode: Boolean
         get() = prefs.getBoolean(KEY_GRID, false)
-        set(value) = prefs.edit().putBoolean(KEY_GRID, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_GRID, value) }
 
     var dualPane: Boolean
         get() = prefs.getBoolean(KEY_DUAL, false)
-        set(value) = prefs.edit().putBoolean(KEY_DUAL, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_DUAL, value) }
 
     var confirmDelete: Boolean
         get() = prefs.getBoolean(KEY_CONFIRM_DELETE, true)
-        set(value) = prefs.edit().putBoolean(KEY_CONFIRM_DELETE, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_CONFIRM_DELETE, value) }
 
     var useRecycleBin: Boolean
         get() = prefs.getBoolean(KEY_TRASH, true)
-        set(value) = prefs.edit().putBoolean(KEY_TRASH, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_TRASH, value) }
 
     var rootEnabled: Boolean
         get() = prefs.getBoolean(KEY_ROOT, false)
-        set(value) = prefs.edit().putBoolean(KEY_ROOT, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_ROOT, value) }
 
     var sortMode: String
         get() = prefs.getString(KEY_SORT, SortMode.NAME.name) ?: SortMode.NAME.name
-        set(value) = prefs.edit().putString(KEY_SORT, value).apply()
+        set(value) = prefs.edit { putString(KEY_SORT, value) }
 
     var sortAscending: Boolean
         get() = prefs.getBoolean(KEY_SORT_ASC, true)
-        set(value) = prefs.edit().putBoolean(KEY_SORT_ASC, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_SORT_ASC, value) }
 
     var foldersFirst: Boolean
         get() = prefs.getBoolean(KEY_FOLDERS_FIRST, true)
-        set(value) = prefs.edit().putBoolean(KEY_FOLDERS_FIRST, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_FOLDERS_FIRST, value) }
 
     var lastLocationKey: String?
         get() = prefs.getString(KEY_LAST_LOCATION, null)
-        set(value) = prefs.edit().putString(KEY_LAST_LOCATION, value).apply()
+        set(value) = prefs.edit { putString(KEY_LAST_LOCATION, value) }
 
     var lastLocationSecondKey: String?
         get() = prefs.getString(KEY_LAST_LOCATION_SECOND, null)
-        set(value) = prefs.edit().putString(KEY_LAST_LOCATION_SECOND, value).apply()
+        set(value) = prefs.edit { putString(KEY_LAST_LOCATION_SECOND, value) }
 
     var activePaneSecondary: Boolean
         get() = prefs.getBoolean(KEY_ACTIVE_SECONDARY, false)
-        set(value) = prefs.edit().putBoolean(KEY_ACTIVE_SECONDARY, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_ACTIVE_SECONDARY, value) }
 
     fun sortSpec(): SortSpec = SortSpec(
         mode = runCatching { SortMode.valueOf(sortMode) }.getOrDefault(SortMode.NAME),
@@ -117,11 +118,11 @@ class Prefs(context: Context) : HostKeyStore {
     )
 
     fun saveSort(spec: SortSpec) {
-        prefs.edit()
-            .putString(KEY_SORT, spec.mode.name)
-            .putBoolean(KEY_SORT_ASC, spec.ascending)
-            .putBoolean(KEY_FOLDERS_FIRST, spec.foldersFirst)
-            .apply()
+        prefs.edit {
+            putString(KEY_SORT, spec.mode.name)
+            putBoolean(KEY_SORT_ASC, spec.ascending)
+            putBoolean(KEY_FOLDERS_FIRST, spec.foldersFirst)
+        }
     }
 
     // ------------------------------------------------------------- bookmarks
@@ -157,7 +158,7 @@ class Prefs(context: Context) : HostKeyStore {
         items.forEach { item ->
             array.put(JSONObject().put("label", item.label).put("key", item.key))
         }
-        prefs.edit().putString(KEY_BOOKMARKS, array.toString()).apply()
+        prefs.edit { putString(KEY_BOOKMARKS, array.toString()) }
     }
 
     // -------------------------------------------------------- recent searches
@@ -173,11 +174,11 @@ class Prefs(context: Context) : HostKeyStore {
     fun addRecentSearch(query: String) {
         if (query.isBlank()) return
         val next = (listOf(query.trim()) + recentSearches().filterNot { it.equals(query, true) }).take(8)
-        prefs.edit().putString(KEY_RECENT_SEARCHES, JSONArray(next).toString()).apply()
+        prefs.edit { putString(KEY_RECENT_SEARCHES, JSONArray(next).toString()) }
     }
 
     fun clearRecentSearches() {
-        prefs.edit().remove(KEY_RECENT_SEARCHES).apply()
+        prefs.edit { remove(KEY_RECENT_SEARCHES) }
     }
 
     // ---------------------------------------------------------- SAF locations
@@ -213,7 +214,7 @@ class Prefs(context: Context) : HostKeyStore {
         items.forEach { item ->
             array.put(JSONObject().put("label", item.label).put("uri", item.treeUri))
         }
-        prefs.edit().putString(KEY_CLOUD, array.toString()).apply()
+        prefs.edit { putString(KEY_CLOUD, array.toString()) }
     }
 
     // --------------------------------------------------------- remote profiles
@@ -290,7 +291,7 @@ class Prefs(context: Context) : HostKeyStore {
                     .put("basePath", profile.basePath),
             )
         }
-        prefs.edit().putString(KEY_REMOTE, array.toString()).apply()
+        prefs.edit { putString(KEY_REMOTE, array.toString()) }
     }
 
     // -------------------------------------------------------------- recents
@@ -307,7 +308,7 @@ class Prefs(context: Context) : HostKeyStore {
         val next = (listOf(key) + recentLocations().filterNot { it == key }).take(12)
         val array = JSONArray()
         next.forEach(array::put)
-        prefs.edit().putString(KEY_RECENT, array.toString()).apply()
+        prefs.edit { putString(KEY_RECENT, array.toString()) }
     }
 
     // ------------------------------------------------------- SFTP host keys
@@ -327,7 +328,7 @@ class Prefs(context: Context) : HostKeyStore {
     private fun writeHostKeys(keys: Map<String, String>) {
         val objectValue = JSONObject()
         keys.forEach { (key, fingerprint) -> objectValue.put(key, fingerprint) }
-        prefs.edit().putString(KEY_HOST_KEYS, objectValue.toString()).apply()
+        prefs.edit { putString(KEY_HOST_KEYS, objectValue.toString()) }
     }
 
     override fun pinnedFingerprint(key: String): String? = hostKeys()[key]
@@ -338,7 +339,7 @@ class Prefs(context: Context) : HostKeyStore {
     }
 
     override fun forgetFingerprints() {
-        prefs.edit().remove(KEY_HOST_KEYS).apply()
+        prefs.edit { remove(KEY_HOST_KEYS) }
     }
 
     private companion object {

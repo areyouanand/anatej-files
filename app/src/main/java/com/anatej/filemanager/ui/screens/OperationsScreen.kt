@@ -26,7 +26,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +55,8 @@ import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 @Composable
 fun OperationsScreen(vm: FileManagerViewModel) {
     var filter by remember { mutableStateOf<OperationStatus?>(null) }
+    var history by remember { mutableStateOf(false) }
+    if (history) com.anatej.filemanager.ui.UndoHistory(vm) { history = false }
     var confirmClear by remember { mutableStateOf(false) }
     val palette = LocalClayPalette.current
     val visible = vm.operationHistory.filter { filter == null || it.status == filter }
@@ -68,6 +70,7 @@ fun OperationsScreen(vm: FileManagerViewModel) {
                 Text("Operations", color = palette.textPrimary, style = MaterialTheme.typography.headlineSmall)
                 Text("Transfers, failures and retries", color = palette.textMuted, style = MaterialTheme.typography.bodySmall)
             }
+            IconButton(onClick = { history = true }) { Icon(Icons.Outlined.History, "Undo history", tint = palette.accent) }
             if (vm.operationHistory.isNotEmpty()) {
                 TextButton(onClick = { confirmClear = true }, enabled = vm.operation == null) { Text("Clear", color = palette.accentDeep) }
             }
@@ -92,6 +95,7 @@ fun OperationsScreen(vm: FileManagerViewModel) {
                 contentPadding = PaddingValues(16.dp, 8.dp, 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item { Column { com.anatej.filemanager.ui.TransferControls(vm) } }
                 items(visible, key = { it.id }) { record ->
                     Box(if (reducedMotion) Modifier else Modifier.animateItem()) {
                         OperationCard(vm, record)

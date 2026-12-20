@@ -1,5 +1,6 @@
 package com.anatej.filemanager.ui.screens
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,12 +37,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,12 +53,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anatej.filemanager.FileManagerViewModel
 import com.anatej.filemanager.core.RemoteProfile
 import com.anatej.filemanager.core.RemoteType
+import com.anatej.filemanager.ui.ClayPasswordField
 import com.anatej.filemanager.ui.AnatejTextField
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.PrimaryButton
@@ -75,7 +77,7 @@ import java.util.UUID
 fun RemoteScreen(vm: FileManagerViewModel) {
     var showForm by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<RemoteProfile?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
 
     Column(
         Modifier
@@ -274,7 +276,7 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
     var host by remember { mutableStateOf(initial?.host ?: "") }
     var port by remember { mutableStateOf((initial?.port ?: type.defaultPort).toString()) }
     var username by remember { mutableStateOf(initial?.username ?: "") }
-    var password by remember { mutableStateOf(initial?.password ?: "") }
+    val password = remember { TextFieldState(initial?.password ?: "") }
     var domain by remember { mutableStateOf(initial?.domain ?: "") }
     var basePath by remember { mutableStateOf(initial?.basePath ?: "/") }
     var typeMenu by remember { mutableStateOf(false) }
@@ -338,12 +340,7 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
             keyboardType = KeyboardType.Number,
         )
         AnatejTextField(label = "Username", value = username, onValueChange = { username = it })
-        AnatejTextField(
-            label = "Password",
-            value = password,
-            onValueChange = { password = it },
-            visualTransformation = PasswordVisualTransformation(),
-        )
+        ClayPasswordField(password, "Password")
         if (type == RemoteType.SMB) {
             AnatejTextField(label = "Domain (optional)", value = domain, onValueChange = { domain = it })
         }
@@ -368,7 +365,7 @@ private fun RemoteForm(initial: RemoteProfile?, onSave: (RemoteProfile) -> Unit,
                             host = host.trim(),
                             port = parsedPort,
                             username = username,
-                            password = password,
+                            password = password.text.toString(),
                             domain = domain,
                             basePath = basePath.ifBlank { "/" },
                         ),

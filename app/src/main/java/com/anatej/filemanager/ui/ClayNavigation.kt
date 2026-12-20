@@ -1,22 +1,16 @@
 package com.anatej.filemanager.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import com.anatej.filemanager.ui.theme.LocalClayReducedMotion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,10 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.clayPressScale
 
 data class ClayBottomItem(
@@ -39,42 +30,39 @@ data class ClayBottomItem(
 )
 
 @Composable
-fun ClayBottomBar(items: List<ClayBottomItem>, modifier: Modifier = Modifier) {
-    val palette = LocalClayPalette.current
-    ClayCard(modifier = modifier, contentPadding = PaddingValues(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            items.forEach { item -> ClayBottomItemView(item, palette, Modifier.weight(1f)) }
+fun ClayBottomBar(
+    items: List<ClayBottomItem>,
+    modifier: Modifier = Modifier,
+    backdrop: androidx.compose.ui.graphics.layer.GraphicsLayer? = null,
+) {
+    if (items.isEmpty()) return
+    val reduced = LocalClayReducedMotion.current
+    val index = items.indexOfFirst { it.selected }
+    val position by animateFloatAsState(index.toFloat(), if (reduced) snap() else spring(.78f, 480f), label = "dock")
+    BoxWithConstraints(modifier.clip(MaterialTheme.shapes.large).frosted(backdrop).dockFinish().padding(5.dp)) {
+        val slot = maxWidth / items.size
+        if (index >= 0) Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((slot * position).roundToPx(), 0) }.width(slot).fillMaxHeight()
+                .background(Signal, MaterialTheme.shapes.medium))
         }
-    }
-}
-
-@Composable
-private fun ClayBottomItemView(item: ClayBottomItem, palette: com.anatej.filemanager.ui.theme.ClayPalette, modifier: Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val shape = RoundedCornerShape(16.dp)
-    val tint = if (item.selected) palette.accentDeep else palette.textMuted
-    Column(
-        modifier
-            .heightIn(min = 52.dp)
-            .clayPressScale(pressed, 0.95f)
-            .clip(shape)
-            .background(if (item.selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceRaised)
-            .selectable(
-                selected = item.selected,
-                enabled = true,
-                role = Role.Tab,
-                onClick = item.onClick,
-                interactionSource = interaction,
-                indication = androidx.compose.material3.ripple(),
-            )
-            .semantics { stateDescription = if (item.selected) "Selected" else "Not selected" },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(19.dp))
+        Row(Modifier.fillMaxWidth()) {
+            items.forEachIndexed { i, item ->
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val lift by animateFloatAsState(if (item.selected) 1f else 0f,
+                    if (reduced) snap() else spring(.5f, 450f), label = "dock icon")
+                val tint = if (index >= 0 && kotlin.math.abs(position - i) < .5f) Ink else Color.White
+                Box(
+                    Modifier.weight(1f).height(52.dp).clayPressScale(pressed, .88f)
+                        .selectable(item.selected, interaction, null, role = Role.Tab, onClick = item.onClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer {
+                        scaleX = 1f + lift * .09f
+                        scaleY = scaleX
+                    })
+                }
+            }
         }
-        Text(item.label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }

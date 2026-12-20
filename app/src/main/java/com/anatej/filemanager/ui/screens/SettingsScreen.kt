@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FormatLineSpacing
@@ -48,17 +45,14 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.anatej.filemanager.ui.AtlasIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -87,10 +80,8 @@ import com.anatej.filemanager.core.ShadowDepth
 import com.anatej.filemanager.core.ThemeMode
 import com.anatej.filemanager.ui.AnatejCard
 import com.anatej.filemanager.ui.AnatejTextField
-import com.anatej.filemanager.ui.ClayButton
 import com.anatej.filemanager.ui.ClayChip
 import com.anatej.filemanager.ui.ClayDialog
-import com.anatej.filemanager.ui.ClayProgressBar
 import com.anatej.filemanager.ui.EmptyState
 import com.anatej.filemanager.ui.GhostButton
 import com.anatej.filemanager.ui.HostActions
@@ -102,7 +93,6 @@ import com.anatej.filemanager.ui.theme.Gold
 import com.anatej.filemanager.ui.theme.LocalClayPalette
 import com.anatej.filemanager.ui.theme.OutlineSoft
 import com.anatej.filemanager.ui.theme.Surface
-import com.anatej.filemanager.ui.theme.SurfaceRaised
 import com.anatej.filemanager.ui.theme.TextMuted
 import com.anatej.filemanager.ui.theme.TextPrimary
 import com.anatej.filemanager.ui.theme.TextSecondary
@@ -131,6 +121,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
     )
     val visible = if (query.isBlank()) registry else registry.filter { it.matches(query) }
     val searching = query.isNotBlank()
+    val showLayout = !searching || "layout motion icons navigation speed spacing thumbnails surface typography".contains(query.trim(), true)
 
     LazyColumn(
         modifier = Modifier
@@ -182,7 +173,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             }
         }
 
-        if (searching && visible.isEmpty()) {
+        if (searching && visible.isEmpty() && !showLayout) {
             item(key = "no-results") {
                 EmptyState(
                     icon = Icons.Outlined.Search,
@@ -194,10 +185,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 )
             }
         } else {
-            if (!searching) {
-                item(key = "theme-preview") {
-                    ThemePreviewCard()
-                }
+            if (showLayout) {
+                item(key = "workspace") { com.anatej.filemanager.ui.WorkspacePreferences(vm.workspace) }
             }
             SettingsGroup.entries.forEach { group ->
                 val entries = visible.filter { it.group == group }
@@ -220,7 +209,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showThemeMode = false },
             title = "Theme mode",
-            message = "Dark mode uses a matching low-light clay palette.",
+            message = "Dark mode uses a low-light ink palette.",
             confirmLabel = "Done",
             onConfirm = { showThemeMode = false },
             dismissLabel = "Cancel",
@@ -255,7 +244,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showAccent = false },
             title = "Accent palette",
-            message = "Choose the clay accent colour.",
+            message = "Choose your accent colour.",
             confirmLabel = "Done",
             onConfirm = { showAccent = false },
             dismissLabel = "Cancel",
@@ -282,7 +271,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ClayDialog(
             onDismissRequest = { showShadow = false },
             title = "Shadow depth",
-            message = "Adjust the depth of clay shadows.",
+            message = "Adjust the depth of shadows.",
             confirmLabel = "Done",
             onConfirm = { showShadow = false },
             dismissLabel = "Cancel",
@@ -394,106 +383,6 @@ private fun ScheduleHourRow(
 private fun formatHour(hour: Int): String = "${hour.toString().padStart(2, '0')}:00"
 
 @Composable
-private fun ThemePreviewCard() {
-    val palette = LocalClayPalette.current
-    AnatejCard(contentPadding = PaddingValues(14.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = "Live theme preview",
-                color = palette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(palette.surface)
-                    .border(1.dp, palette.outline, MaterialTheme.shapes.medium)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(palette.surfaceSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = palette.accentDeep,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Field notes.pdf",
-                        color = palette.textPrimary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "1.2 MB · Edited today",
-                        color = palette.textMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Auto-sync",
-                    color = palette.textPrimary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(46.dp)
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.accent)
-                        .padding(3.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.onAccent),
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ClayChip(label = "Selected", selected = true, onClick = {})
-                ClayChip(label = "Default", selected = false, onClick = {})
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ClayButton(
-                    text = "New folder",
-                    onClick = {},
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Accent",
-                    color = palette.accentDeep,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            ClayProgressBar(progress = 0.62f)
-        }
-    }
-}
-
-@Composable
 private fun SettingsHeader(onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
@@ -547,19 +436,7 @@ private fun SettingToggleRow(item: SettingItem, control: SettingControl.Toggle) 
         Spacer(Modifier.width(12.dp))
         SettingLabels(item, enabled = control.enabled)
         Spacer(Modifier.width(10.dp))
-        Switch(
-            checked = control.checked,
-            onCheckedChange = null,
-            enabled = control.enabled,
-            modifier = Modifier.clearAndSetSemantics {},
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = LocalClayPalette.current.onAccent,
-                checkedTrackColor = Gold,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = SurfaceRaised,
-                uncheckedBorderColor = OutlineSoft,
-            ),
-        )
+        com.anatej.filemanager.ui.ToggleTrack(control.checked, control.enabled)
     }
 }
 
@@ -703,7 +580,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Palette,
             title = "Accent palette",
-            subtitle = "Choose the clay accent colour",
+            subtitle = "Choose your accent colour",
             keywords = "accent palette colour color clay theme lavender mint sky rose amber ocean",
             control = SettingControl.Action(
                 trailing = vm.clayAccent.label,
@@ -764,7 +641,7 @@ private fun settingsRegistry(
             group = SettingsGroup.APPEARANCE,
             icon = Icons.Outlined.Layers,
             title = "Shadow depth",
-            subtitle = "Adjust the softness of clay shadows",
+            subtitle = "Adjust the depth of shadows",
             keywords = "shadow depth elevation flat soft balanced deep clay",
             control = SettingControl.Action(
                 trailing = vm.shadowDepth.label,
@@ -853,8 +730,8 @@ private fun settingsRegistry(
             id = "grid-view",
             group = SettingsGroup.BROWSING,
             icon = Icons.Outlined.GridView,
-            title = "Grid view",
-            subtitle = "Two-column tiles instead of list rows",
+            title = "Default grid view",
+            subtitle = "Applies to folders without a saved layout",
             keywords = "grid tiles layout list view",
             control = SettingControl.Toggle(
                 checked = vm.gridMode,
