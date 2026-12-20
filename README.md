@@ -6,7 +6,7 @@ browsing, archives, a recycle bin, storage analysis, app backups, built-in viewe
 and password-based file encryption.
 
 - **Package:** `com.anatej.filemanager`
-- **Version:** 1.3.1
+- **Version:** 1.4.0
 - **Platform:** Android 9+ (minSdk 28), compile SDK 37.1, target SDK 37
 - **UI:** Kotlin 2.5.0, Jetpack Compose, Atlas interface
 - **License:** GPL-3.0
@@ -220,7 +220,7 @@ app/src/main/java/com/anatej/filemanager/
 
 ## Tests
 
-90 JVM tests cover:
+The 92 JVM tests cover the following areas.
 
 - `ModelsTest` — byte/count formatting, sorting, folders-first, path/breadcrumb helpers,
   file-kind detection and location-key round trips
@@ -235,7 +235,7 @@ app/src/main/java/com/anatej/filemanager/
 - `ArchiveSpacePlannerTest` — extraction preflight sizing, safety margins, compression-ratio
   warning, space-saving batch selection, selective ZIP extraction and archive rewriting
 - `RemoteModelsTest` — path normalisation, child/parent helpers, root naming and remote
-  location-key round trips
+  location-key round trips, FTPS hostname checks and rejection of untrusted certificates
 - `SecurityHelpersTest` — entry-name validation (no `..`, separators or control characters) and
   stable SSH host-key fingerprints
 - `SearchFiltersTest` — type/date/size constraints and filter toggling
@@ -247,23 +247,24 @@ app/src/main/java/com/anatej/filemanager/
 - `ClayThemeFeaturesTest` — accent contrast, schedule windows, AMOLED/high contrast, shadow depth, and backup round trips
 - `OperationHistoryTest` — history persistence, interruption recovery, and corrupt data handling
 
-One instrumented Compose test (`SmokeUiTest`) verifies that the themed Material 3 tree renders on
-a device/emulator. Run both with:
+Ten Android tests cover the workspace, selection and navigation layout, launcher artwork,
+themed screens and FTPS trust store. Run both suites with the commands below.
 
 ```bash
 ./gradlew testDebugUnitTest
 ./gradlew connectedDebugAndroidTest   # requires a connected device or emulator
 ```
 
-## Status
+## Version 1.4.0
 
-**1.3.1 is build-, lint-, and unit-test verified (90 JVM tests, 0 failures).** Launcher icon restored from 1.0. This release adds
-two full-width swipeable file windows with remembered paths on launch, cross-window copy/cut/paste,
-drag-and-drop ghost feedback with Move/Copy confirmation, archive extraction preflight with
-space-saving ZIP batch extraction, persistent operation history, an organizer/cleanup suite, and
-expanded clay theme controls. It was exercised on the OnePlus Pad (OPD2203, Android 15): dual-window
-swiping, path restoration, cross-window cut/paste, drag-select, drag/drop, archive preflight, theme
-controls, and the floating navigation/FAB layout.
+The Atlas interface keeps the navigation bar at a fixed height while you select files
+and switch between clipboard actions. Swipe between windows, use the icon-only controls,
+or choose permanent deletion in the confirmation dialog. The adaptive launcher icon
+includes a monochrome layer for themed launchers.
+
+The build replaces two permissive trust managers in Apache Commons Net with the platform
+trust manager. When upgrading Commons Net, review the factory used by FTPSClient and
+its runtime dependencies, then run both test suites.
 
 ## License
 
